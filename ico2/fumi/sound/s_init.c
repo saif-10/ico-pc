@@ -1131,9 +1131,23 @@ static int _soundSeDefPlay_jun26(int kind, unsigned int owner, float *pos, int p
     return (slot->num << 8) | ch;
 }
 
+/* PC port: port/game/yay_live.c (ico_yay.h): 1 while the YAY scene keeps
+   every sound effect quiet (its music alone plays); the default none */
+extern int ico_yay_mute_se(void);
+__attribute__((weak)) int ico_yay_mute_se(void)
+{
+    return 0;
+}
+
 static int _soundSeDefPlay(int kind, unsigned int owner, float *pos, int playMode,
                            const SeEnvDef *env, SeSlot **out, float vol)
 {
+    if (ico_yay_mute_se()) {
+        if (out != 0) {
+            *out = 0;
+        }
+        return -2; /* as for a sound the disc has no data for */
+    }
     if (ICO_JUN26) {
         return _soundSeDefPlay_jun26(kind, owner, pos, playMode, env, out, vol);
     }
@@ -1474,16 +1488,6 @@ static inline void soundSeEnvDefaultSet(SeSlot *self)
     self->stereoRate = 0.1f;
 }
 
-/* PC port: port/game/yay_live.c (ico_yay.h): 1 when the YAY scene leaves
-   this stage sound out (the beach's wind loops); the default none */
-extern int ico_yay_skip_env_se(int stage, int se);
-__attribute__((weak)) int ico_yay_skip_env_se(int stage, int se)
-{
-    (void)stage;
-    (void)se;
-    return 0;
-}
-
 void soundSeEnvPlay(void)
 {
     SeSlot *slot;
@@ -1491,9 +1495,6 @@ void soundSeEnvPlay(void)
 
     for (i = stageData[stage_no].seEnvFirst; i < stageData[stage_no].seEnvLast; i++) {
         const SeEnvDef *e = &seEnv[i];
-        if (ico_yay_skip_env_se(stage_no, e->se)) {
-            continue;
-        }
         _soundSeDefPlay(e->se, 0xFFFFFFFF, 0, 0, e, &slot, -1.0f);
         if (slot != 0) {
             slot->env = e;

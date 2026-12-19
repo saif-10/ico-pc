@@ -126,10 +126,10 @@ extern void scpAdpcmPlayRequestFunc(int kind, struct SqEntry **id, int ch, int l
 /* the positions logged every LOG_STEP Main ticks */
 #define LOG_STEP 25u
 
-/* the streams the ending's beach plays (end.c: the sea, 88 on stream 1,
-   and endDemo14's music, 95: event2/83.int, 92 s), looped (loopNum 0) */
-#define STREAM_SEA 88
-#define STREAM_MUSIC 56 /* the title's calm theme (PAL), from the scene's start */
+/* the scene's one sound: the title's calm theme (PAL stream 56), looped
+   (loopNum 0) from the scene's start; the beach's sea (88) and every sound
+   effect stay quiet (ico_yay_mute_se) */
+#define STREAM_MUSIC 56
 
 /* the girl's sitting on the sand: the European disc's motions GIRL
    SIT3LOOP (596) and GIRL SIT3END (598), static motions every stage has,
@@ -185,12 +185,12 @@ static float s_cutEye[3], s_cutTgt[3], s_cutFov = 50.0f;
 /* not before this scene time does she get up (the watermelon's fade-in) */
 static double s_girlStandAfter;
 static double s_girlStandAt;
-static struct SqEntry *s_sea, *s_music;
+static struct SqEntry *s_music;
 static int s_bars;           /* the cinematic bars (Circle) */
 static int s_outroFaded;     /* the fade to white asked */
 static unsigned s_lastPadTick; /* the Main tick whose presses were read */
 static int s_benchDone;
-static int s_seaAsked, s_musicAsked;
+static int s_musicAsked;
 
 /* the camera's own state (game thread) */
 static int s_camLive;
@@ -256,15 +256,10 @@ int ico_yay_active(void)
     return s_phase != PH_IDLE;
 }
 
-int ico_yay_skip_env_se(int stage, int se)
+int ico_yay_mute_se(void)
 {
-    /* every stage sound of the beach: on the European disc its two wind
-       loops (seDef wind1_0, wind1_1) */
-    if (s_phase == PH_IDLE || stage != PAL_BEACH_STAGE) {
-        return 0;
-    }
-    fprintf(stderr, "yay: the beach's stage sound (seDef %d) left out\n", se);
-    return 1;
+    /* the music alone: no sound effect plays while the scene is on the beach */
+    return s_phase != PH_IDLE && stage_no == PAL_BEACH_STAGE;
 }
 
 /* --- the layout rows left out -------------------------------------------- */
@@ -1568,11 +1563,6 @@ static void beatsPoll(void)
     }
     girlSitPoll(t);
     benchPoll(t);
-    if (!s_seaAsked && t > 0.5) {
-        scpAdpcmPlayRequestFunc(STREAM_SEA, &s_sea, 1, 0, 1);
-        s_seaAsked = 1;
-        fprintf(stderr, "yay: the sea (stream %d) asked at %.1f s\n", STREAM_SEA, t);
-    }
     if (!s_musicAsked && t > 0.8) {
         scpAdpcmPlayRequestFunc(STREAM_MUSIC, &s_music, 0, 0, 1);
         s_musicAsked = 1;
@@ -2245,8 +2235,8 @@ void ico_yay_host_poll(void)
             s_nextLog = 0;
             s_girlSat = 0;
             s_camLive = 0;
-            s_sea = s_music = 0;
-            s_seaAsked = s_musicAsked = 0;
+            s_music = 0;
+            s_musicAsked = 0;
             s_benchDone = 0;
             s_inTrees = 0;
 
