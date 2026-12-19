@@ -256,6 +256,17 @@ int ico_yay_active(void)
     return s_phase != PH_IDLE;
 }
 
+int ico_yay_skip_env_se(int stage, int se)
+{
+    /* every stage sound of the beach: on the European disc its two wind
+       loops (seDef wind1_0, wind1_1) */
+    if (s_phase == PH_IDLE || stage != PAL_BEACH_STAGE) {
+        return 0;
+    }
+    fprintf(stderr, "yay: the beach's stage sound (seDef %d) left out\n", se);
+    return 1;
+}
+
 /* --- the layout rows left out -------------------------------------------- */
 
 /* The beach's layout rows the scene leaves out (the European disc's labels,

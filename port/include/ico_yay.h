@@ -63,6 +63,11 @@ int ico_yay_bars_want(void);
    close-up from the front eases in, and out again on the next press;
    1 when the scene took the press */
 int ico_yay_key_question(void);
+
+/* s_init.c soundSeEnvPlay: 1 when the scene leaves this stage sound (seDef
+   row) out: the beach's wind loops, whose short whoosh repeats over the
+   scene's sea and music */
+int ico_yay_skip_env_se(int stage, int se);
 /* boyact.c: 1 while the YAY scene runs, so sitting on its bench opens no
    save menu */
 int ico_yay_no_save(void);

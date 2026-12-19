@@ -1474,6 +1474,16 @@ static inline void soundSeEnvDefaultSet(SeSlot *self)
     self->stereoRate = 0.1f;
 }
 
+/* PC port: port/game/yay_live.c (ico_yay.h): 1 when the YAY scene leaves
+   this stage sound out (the beach's wind loops); the default none */
+extern int ico_yay_skip_env_se(int stage, int se);
+__attribute__((weak)) int ico_yay_skip_env_se(int stage, int se)
+{
+    (void)stage;
+    (void)se;
+    return 0;
+}
+
 void soundSeEnvPlay(void)
 {
     SeSlot *slot;
@@ -1481,6 +1491,9 @@ void soundSeEnvPlay(void)
 
     for (i = stageData[stage_no].seEnvFirst; i < stageData[stage_no].seEnvLast; i++) {
         const SeEnvDef *e = &seEnv[i];
+        if (ico_yay_skip_env_se(stage_no, e->se)) {
+            continue;
+        }
         _soundSeDefPlay(e->se, 0xFFFFFFFF, 0, 0, e, &slot, -1.0f);
         if (slot != 0) {
             slot->env = e;
