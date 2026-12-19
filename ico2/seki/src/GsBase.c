@@ -160,6 +160,13 @@ extern void ico_camera_wall_forget(void);
 extern int ico_video_effect_softening(void);
 /* port/game/video_options.c: the Cinematic bars switch, 1 = on */
 extern int ico_video_effect_cinematic_bars(void);
+/* PC port: port/game/yay_live.c (ico_yay.h): the YAY scene's bars, -1 when
+   the scene is not running */
+extern int ico_yay_bars_want(void);
+__attribute__((weak)) int ico_yay_bars_want(void)
+{
+    return -1;
+}
 
 /* Point the double buffer's two display and two draw environments at the
  * frame this stage draws into: the low nine bits of each frame word carry the
@@ -806,6 +813,13 @@ static void gsb_scissorOnDemo(void)
         scissorStep = -2.5f;
     }
     scissorLastState = current_layout_id;
+    {
+        /* port: the title's YAY scene toggles the bars with Circle */
+        const int yay = ico_yay_bars_want();
+        if (yay >= 0) {
+            scissorStep = yay ? 2.5f : -2.5f;
+        }
+    }
 
     scissorLevel = scissorLevel + scissorStep;
     if (scissorLevel <= 0.0f) {
@@ -855,7 +869,10 @@ static void gsb_scissorOnDemo(void)
 #endif
         }
     } else {
-        SetMotionBlur(GlobalStageSetting.motionBlur);
+        /* PC port: while the YAY scene runs (ico_yay_bars_want() >= 0) the
+           beach's dreamy motion blur stays off: over the bright sand it smears
+           Yorda's white dress into a ghost */
+        SetMotionBlur(ico_yay_bars_want() >= 0 ? 0 : GlobalStageSetting.motionBlur);
     }
 }
 

@@ -13,6 +13,7 @@
 #include "../include/ico_credits.h"
 #include "../include/ico_gamestate.h"
 #include "../include/ico_unused.h"
+#include "../include/ico_yay.h"
 #include "../save/mc_host.h"
 #include "arena.h"
 #include "diag_host.h"
@@ -89,6 +90,7 @@ void ico_host_init(void)
     gallery_engine_install();
     ico_credits_engine_install();
     ico_unused_engine_install(); /* Extras > Unused content (unused_live.c) */
+    ico_yay_engine_install();    /* the title's YAY scene (yay_live.c) */
     /* the EE timers follow the video mode (50 or 60 Hz vsyncs) */
     ico_clock_set_mode_word(systemStatus);
     ico_sched_reset();
@@ -159,6 +161,9 @@ void ico_host_step(void)
     /* Extras > Unused content's test rooms: the same, and Options opened
        again on the page once the title's menu is back */
     ico_unused_host_poll();
+    /* the title's YAY scene: its beats while it runs, the state put back at
+       the title */
+    ico_yay_host_poll();
     profile.achMs = ms_since(&t);
     profile.totalMs = (double)(t - start) / 1e6;
     profile.switches = ico_sched_switch_count() - switches;

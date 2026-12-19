@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "ico_yay.h" /* the YAY scene's "?" key */
 #include "app_icon.h"
 #include "app_icon_window.h"
 #include "audio_host.h"
@@ -3938,6 +3939,9 @@ int ico_window_pump(void)
                 }
             } else if (e.key.key == SDLK_F11 || e.key.key == SDLK_F12) {
                 /* a held key's repeats: nothing */
+            } else if ((e.key.key == SDLK_SLASH || e.key.key == SDLK_QUESTION) &&
+                       (e.key.repeat || ico_yay_key_question())) {
+                /* the YAY scene's close-up (ico_yay.h) */
             } else if (escape_key(e.key.key)) {
                 escape_event(&e);
             } else if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) &&

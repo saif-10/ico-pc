@@ -58,6 +58,13 @@
    it); motionOrientManager.h declares none */
 extern MotionDef motionKind[];
 
+/* the YAY scene's (port/game/yay_live.c); a build or test without the
+   scene links this one */
+__attribute__((weak)) int ico_yay_active(void)
+{
+    return 0;
+}
+
 /* the actGirlHand copies' hook (ico2/fumi/src/girl_act.c declares it) */
 void ico_opt_yorda_trip_tick(GObj *girl, int mail);
 
@@ -166,7 +173,9 @@ void ico_yorda_trip_stage_loaded(int stage)
     long biggest = 0;
     long largest = 0;
 
-    if (!ico_opt_yorda_trips()) {
+    /* the title's YAY scene seats her on the beach (ico_yay.h): her HETARI
+       sit and stand-up motions go in whatever the option says */
+    if (!ico_opt_yorda_trips() && !ico_yay_active()) {
         return;
     }
     if (gateStage(stage)) {

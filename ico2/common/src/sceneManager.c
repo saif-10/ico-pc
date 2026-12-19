@@ -24,6 +24,21 @@
 #include "act.h"
 #include "debug_exception.h"
 #include "Texture.h"
+#include "ico_yay.h" /* port: the title's YAY scene */
+/* port: the defaults where the YAY engine (port/game/yay_live.c) is not linked */
+__attribute__((weak)) int ico_yay_skip_scene_row(int stage, int label)
+{
+    (void)stage;
+    (void)label;
+    return 0;
+}
+__attribute__((weak)) int ico_yay_extra_scene_rows(int stage, int *rows, int max)
+{
+    (void)stage;
+    (void)rows;
+    (void)max;
+    return 0;
+}
 
 /* .sbss: the three frame counts
    GetStageStartInfo hands back, which boyact's stage-entry action waits out in
@@ -592,10 +607,16 @@ static inline void initSceneGObjRange(int stage, int first, int last) /* derived
     int i;
 
     for (i = first; i < last; i++) {
+        if (ico_yay_skip_scene_row(stage, i)) {
+            continue; /* port: the YAY scene leaves the ending's cutscene rows out */
+        }
         initSceneGObj(stage, i);
     }
 
     for (i = first; i < last; i++) {
+        if (ico_yay_skip_scene_row(stage, i)) {
+            continue;
+        }
         initParentLink(i);
     }
 }
@@ -710,6 +731,18 @@ void InitSceneObjects(int stage)
 
     initSceneGObjRange(stage, 2, 6);
     initSceneGObjRange(stage, stageData[stage].labelTop, stageData[stage].labelEnd);
+    {
+        /* port: the YAY scene's extra objects, in rows outside the stage's range */
+        int extra[64];
+        const int n = ico_yay_extra_scene_rows(stage, extra, 64);
+        int k;
+        for (k = 0; k < n; k++) {
+            initSceneGObj(stage, extra[k]);
+        }
+        for (k = 0; k < n; k++) {
+            initParentLink(extra[k]);
+        }
+    }
     initGamesysSceneGObjs(stage);
 
     if (girlGObj != 0) {

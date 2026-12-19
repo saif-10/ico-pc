@@ -682,6 +682,64 @@ void ReadCollisionFile(void *h, char *name, int size, int id, int kind, int word
     __assert(__FILE__, LN(466, 453, 453, 453, 453, 453, 453), "FALSE");
 }
 
+/* PC port: ReadCollisionFile's twin for an image the port read itself
+   (charFileManager.h ico_char_coll_image; the title's YAY scene, port/game/
+   yay_live.c): the same lookup by modelData's collision path, the same
+   partition, the same relocation, the read from the handle replaced by a copy
+   of the image.  0 loaded, 1 already loaded, -1 no model names the file, -4 a
+   size of 0 or less. */
+int ico_char_coll_image(char *name, const void *image, int size, int seg)
+{
+    int i;
+    int j;
+    int k;
+    Coll *p;
+    float *q;
+
+    if (size <= 0) {
+        return -4;
+    }
+    for (i = 0; i < MAX_CHARS; i++) {
+        if (strcmp(modelData[i].collPath, name) != 0) {
+            continue;
+        }
+        if (charFiles[i].pColl != 0) {
+            return 1;
+        }
+        malloc_SetPartition(seg == 0 ? 0 : 1);
+        charFiles[i].pColl = (Coll *)mallocseki(size);
+        memcpy(charFiles[i].pColl, image, (size_t)size);
+        p = charFiles[i].pColl;
+        p->wcl = ICO_EEW(p) + p->wcl;
+        p->fcl = ICO_EEW(p) + p->fcl;
+        p->wblk = ICO_EEW(p) + p->wblk;
+        p->fblk = ICO_EEW(p) + p->fblk;
+        p->ofs = ICO_EEW(p) + p->ofs;
+        for (j = 0; j < 32; j++) {
+            for (k = 0; k < 32; k++) {
+                if (ICO_EEPTR(int *, p->wblk)[j * 32 + k] != 0) {
+                    ICO_EEPTR(int *, p->wblk)
+                    [j * 32 + k] = ICO_EEW(p) + ICO_EEPTR(int *, p->wblk)[j * 32 + k];
+                }
+                if (ICO_EEPTR(int *, p->fblk)[j * 32 + k] != 0) {
+                    ICO_EEPTR(int *, p->fblk)
+                    [j * 32 + k] = ICO_EEW(p) + ICO_EEPTR(int *, p->fblk)[j * 32 + k];
+                }
+            }
+        }
+        q = (float *)mallocseki(p->count * 8);
+        for (j = 0; j < p->count; j++) {
+            FcWallEnt *w = &ICO_EEPTR(FcWallEnt *, p->wcl)[j];
+
+            w->normal = ICO_EEW(q + j * 2);
+            FC_WALL_NORMAL(w)[0] = GetTableSin(w->angle);
+            FC_WALL_NORMAL(w)[1] = GetTableCos(w->angle);
+        }
+        return 0;
+    }
+    return -1;
+}
+
 void ReadStageAnimationFile(void *h, char *name, int size, int id, int kind, int word08, int seg)
 {
     char *buf;

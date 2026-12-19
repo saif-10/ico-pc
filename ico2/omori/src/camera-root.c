@@ -56,6 +56,14 @@ typedef struct CameraSet2 { /* field names derived */
     short rotZ; /* 0x1C */
 } CameraSet2;   /* derived name */
 
+/* port/game/yay_live.c (ico_yay.h): the title's YAY scene camera */
+extern int ico_yay_camera(float *in);
+__attribute__((weak)) int ico_yay_camera(float *in)
+{
+    (void)in;
+    return 0;
+}
+
 /* What SetWSMatrix / DebugCameraSemiAuto hand in: eye (0x00) and look-at
    (0x10) points plus the field of view at 0x20, copied as doublewords. */
 union CameraSetIn { /* field names derived */
@@ -1190,6 +1198,16 @@ void SetCameraMatrix(GObj *self)
         lwsCutBack = 0;
     }
     InsertCamera_Step();
+    {
+        /* port: the title's YAY scene drives the camera itself (eye, look-at
+           and field of view in world space, as the default branch hands
+           SetWSMatrix) */
+        union CameraSetIn yin;
+        if (ico_yay_camera(yin.f)) {
+            SetWSMatrix(&yin);
+            goto yayCamera;
+        }
+    }
     switch (cameraMode) {
     case 0:
         break;
@@ -1317,6 +1335,7 @@ void SetCameraMatrix(GObj *self)
         break;
     }
     }
+yayCamera:
     Camctrl_ExitNormal();
     {
         static unsigned char zoomBaseInit = 1; /* derived name */

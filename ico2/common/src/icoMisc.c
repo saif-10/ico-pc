@@ -57,6 +57,13 @@ extern int debug_bar_flag;
 /* PC port ([gameplay] yorda_trips): port/game/yorda_trip_live.c adds Yorda's
    fall motions to the stage's motion memory after its pack is loaded */
 extern void ico_yorda_trip_stage_loaded(int stage);
+/* PC port: port/game/yay_live.c (ico_yay.h), the title's YAY scene: the
+   bench and the trees it adds to the beach, read from other packs */
+extern void ico_yay_stage_loaded(int stage);
+__attribute__((weak)) void ico_yay_stage_loaded(int stage)
+{
+    (void)stage;
+}
 
 /* .sdata: the partition bar's backdrop tint; ExecIcoMisc's three state
    words; InitIcoMisc's four; the six debug words dbgC0..dbgC5 (declared in
@@ -744,6 +751,7 @@ static void InitIcoMisc_jun26(int *arg)
     iosCdvdLoadPackFile(pack, GetDataFileName(stage, pack), 1);
     /* PC port ([gameplay] yorda_trips): her fall's motions, where the pack has none */
     ico_yorda_trip_stage_loaded(stage);
+    ico_yay_stage_loaded(stage);
     if (stage_no == 92) {
         kanbanBootStart();
     }
@@ -895,6 +903,7 @@ void InitIcoMisc(int *arg)
     iosCdvdLoadPackFile(pack, GetDataFileName(stage, pack), 1);
     /* PC port ([gameplay] yorda_trips): her fall's motions, where the pack has none */
     ico_yorda_trip_stage_loaded(stage);
+    ico_yay_stage_loaded(stage);
     load_time = frame_count - load_time;
     debug_StdPrintfDummy("InitWayPointSystem\n");
     InitWayPointSystem();

@@ -548,6 +548,10 @@ void ui_settings_set_disc_handler(int (*fn)(const char *archive_name));
    (port/game/model_viewer.c's model list), or nothing when it returns -1 or
    none is set ("extras: models not available" in the log). */
 void ui_settings_set_models_handler(int (*fn)(void));
+/* the title's YAY row (above New Game) and what its press starts: the
+   layout to switch to, or -1 (port/game/yay_live.c ico_yay_start); with no
+   handler the title has no YAY row */
+void ui_settings_set_yay_handler(int (*fn)(void));
 
 /* Extras > Characters from the title runs inside the model viewer
    (port/game/model_viewer.c ico_mv_characters_*): the page's rows on the

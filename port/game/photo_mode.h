@@ -196,6 +196,9 @@ float ico_photo_fov_deg(const RdCamera *cam);
 int ico_photo_take_capture(void);
 int ico_photo_hud(void);
 void ico_photo_get(IcoPhotoState *out);
+/* the camera photo mode shows now: its eye and its forward and right axes
+   (world, unit); 0 when the mode is not open (the scene editor places by it) */
+int ico_photo_pose(float eye[3], float fwd[3], float right[3]);
 /* ICO_PHOTO_CAM_FREE or ICO_PHOTO_CAM_ORBIT; ICO_PHOTO_SPEED_* */
 int ico_photo_mode(void);
 int ico_photo_speed(void);

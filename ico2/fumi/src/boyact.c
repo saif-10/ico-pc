@@ -1,4 +1,10 @@
 #include "ee_view.h"
+/* PC port: port/game/yay_live.c (ico_yay.h): the title's YAY scene sits on
+   its bench without the save menu; 0 where the scene is not linked */
+__attribute__((weak)) int ico_yay_no_save(void)
+{
+    return 0;
+}
 #include "typedef.h"
 #include "boyact.h"
 #include "debug.h"
@@ -5009,7 +5015,7 @@ static void subBoyCollision_ntsc(GObj *volatile self)
         if (boyGObj != 0 && girlGObj != 0 && GOBJ_ACT(boyGObj)->actMode == 45 &&
             GOBJ_ACT(girlGObj)->actMode == GOBJ_ACT(boyGObj)->actMode) {
             if (0x3C < sitCount++) {
-                if (sitLayoutDone == 0) {
+                if (sitLayoutDone == 0 && !ico_yay_no_save()) {
                     lt_switch_layout(25);
                     sitLayoutDone = 1;
                 }
@@ -5343,7 +5349,7 @@ static void subBoyCollision_jun26(GObj *volatile self)
         if (boyGObj != 0 && girlGObj != 0 && GOBJ_ACT(boyGObj)->actMode == 45 &&
             GOBJ_ACT(girlGObj)->actMode == GOBJ_ACT(boyGObj)->actMode) {
             if (60 < sitCount++) {
-                if (sitLayoutDone == 0) {
+                if (sitLayoutDone == 0 && !ico_yay_no_save()) {
                     lt_switch_layout(25);
                     sitLayoutDone = 1;
                 }
@@ -5721,7 +5727,7 @@ static void subBoyCollision_aug6(GObj *volatile self)
         if (boyGObj != 0 && girlGObj != 0 && GOBJ_ACT(boyGObj)->actMode == 45 &&
             GOBJ_ACT(girlGObj)->actMode == GOBJ_ACT(boyGObj)->actMode) {
             if (0x3C < sitCount++) {
-                if (sitLayoutDone == 0) {
+                if (sitLayoutDone == 0 && !ico_yay_no_save()) {
                     lt_switch_layout(25);
                     sitLayoutDone = 1;
                 }
@@ -6154,7 +6160,7 @@ void subBoyCollision(GObj *volatile self)
             if (boyGObj != 0 && girlGObj != 0 && GOBJ_ACT(boyGObj)->actMode == 0x2D &&
                 GOBJ_ACT(girlGObj)->actMode == GOBJ_ACT(boyGObj)->actMode) {
                 if (0x3C < sitCount++) {
-                    if (sitLayoutDone == 0) {
+                    if (sitLayoutDone == 0 && !ico_yay_no_save()) {
                         lt_switch_layout(PAL_JPNKORCN(0x1C, 25));
                         sitLayoutDone = 1;
                     }

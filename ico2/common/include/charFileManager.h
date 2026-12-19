@@ -48,6 +48,10 @@ enum {
 
 int ico_char_file_image(char *name, const void *image, int size, int id, int kind, int word08,
                         int seg);
+/* PC port: a collision member (.cl) registered from an image in memory as
+   ReadCollisionFile registers it (by modelData's collision path): 0 loaded,
+   1 already loaded, -1 no model names the file, -4 a size of 0 or less */
+int ico_char_coll_image(char *name, const void *image, int size, int seg);
 
 /* texture-path: one texture file, 0x34 bytes (JPN and KOR 0x30, in .rodata). Readers:
  * ico2/common/src/charFileManager.c (TexRec, PAL), kanban.c, layout_texture.c.

@@ -154,6 +154,16 @@ static const ModelpackSkeleton *regHostSkeleton(void)
     return &sk;
 }
 
+/* PC port: port/game/yay_live.c (ico_yay.h): 1 when the YAY scene leaves
+   this piece of this object out; the default (tests, other programs) none */
+extern int ico_yay_hide_mesh(const void *obj, unsigned long long hash);
+__attribute__((weak)) int ico_yay_hide_mesh(const void *obj, unsigned long long hash)
+{
+    (void)obj;
+    (void)hash;
+    return 0;
+}
+
 static void regHostMesh(PacHeader *pk, int pass)
 {
     unsigned long long prim[2];
@@ -172,6 +182,11 @@ static void regHostMesh(PacHeader *pk, int pass)
     }
     m.id = pac_HostMeshFor(pk, &id);
     if (m.id == 0) {
+        return;
+    }
+    /* PC port: the YAY scene leaves out the pieces of its forest that stand
+       between its camera and the pair (port/game/yay_live.c) */
+    if (id.obj != 0 && ico_yay_hide_mesh(id.obj, rd_vu_mesh_hash(m))) {
         return;
     }
     /* the model pack's dump, at every draw (meshes are made

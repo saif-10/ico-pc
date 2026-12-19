@@ -209,6 +209,11 @@ static int entryGame(int e)
 /* the rows: 0 Continue, 1 New Game, 2 Settings, 3 Quit */
 #define TITLE_Y(row) (TITLE_CONTINUE_Y + (row) * TITLE_PITCH)
 #define TITLE_COPYRIGHT_Y (TITLE_Y(3) + TITLE_COPYRIGHT_STEP)
+/* with the YAY row: five rows (Continue, YAY, New Game, Options, Quit) on a
+   16-line pitch from Continue's place, the copyright line where it was */
+#define YAY_PITCH 16
+#define YAY_Y(row) (TITLE_CONTINUE_Y + (row) * YAY_PITCH)
+#define YAY_COPYRIGHT_Y (YAY_Y(4) + 15)
 /* where the PAL data has Continue, New Game and the copyright line */
 #define PAL_CONTINUE_Y 135
 #define PAL_NEW_GAME_Y 165
@@ -249,6 +254,12 @@ static int s_built;
 static int s_warned;
 static int s_entryRow[ENTRY_COUNT] = {-1, -1, -1}; /* [ENTRY_PAUSE]: 294, once installed */
 static int s_quitRow[ENTRY_COUNT] = {-1, -1, -1};  /* the title's "Quit to desktop" */
+/* the title's YAY row (above New Game), when a handler was set
+   (ui_settings_set_yay_handler: port/game/yay_live.c) */
+static int s_yayRow[ENTRY_COUNT] = {-1, -1, -1};
+static int s_yayLayout = -1;
+static int s_yayFired;
+static int (*s_yayStart)(void);
 static int s_entryLayout[ENTRY_COUNT] = {-1, -1, -1};
 static int s_quitHeader = -1;
 /* the Android build asks "Quit game" (the phone's app is not
@@ -3157,6 +3168,7 @@ static int s_galFill = -1, s_galTime = -1, s_galTotal = -1;
 static UiHint s_galHint;
 static int entryProc(int first, int item);
 static void buildQuitScreen(void);
+static void buildYayScreen(void);
 static int s_quitLayout = -1;
 
 /* the music gallery's page, in field
@@ -3922,6 +3934,18 @@ static void buildEntries(void)
             addLayout(first, lt_ext_prop_count() + LT_GAME_PROPERTY_COUNT, 0.0f, contProc, -1);
     }
     for (int e = ENTRY_TITLE12; e <= ENTRY_TITLE13; e++) {
+        /* "YAY" (when a handler was set): first in the entry layout, placed
+           above New Game (placeTitle) and linked between the game's rows
+           (repoint); Cross opens the YAY start layout */
+        int yay = -1;
+        s_yayRow[e] = -1;
+        if (s_yayLayout >= 0) {
+            yay = ui_settings_add_row(120, 0, 400, 40, 1, -1, -1, "YAY", 0.0f, UI_ALIGN_CENTER);
+            P(yay)->centerX = 1;
+            P(yay)->defaultMask = 1;
+            P(yay)->right = s_yayLayout;
+            s_yayRow[e] = yay;
+        }
         /* "Options": the pause menu's word (UI_STR_MT_OPTIONS, the
            sheets' own wording in each language), a text row in the menus'
            look like Continue and New Game around it, centred as "Quit to
@@ -3945,7 +3969,7 @@ static void buildEntries(void)
         P(q)->upItem = row;
         P(row)->downItem = q;
         s_quitRow[e] = q;
-        addEntryLayout(e, row, q);
+        addEntryLayout(e, yay >= 0 ? yay : row, q);
     }
 }
 
@@ -4310,6 +4334,7 @@ static void build(void)
         }
     }
     buildQuitScreen();
+    buildYayScreen();
     buildEntries();
     if (s_photoRow >= 0) {
         P(s_photoRow)->right = ui_photo_build();
@@ -4350,6 +4375,54 @@ static void buildQuitScreen(void)
     P(s_quitYesNo[0])->leftItem = s_quitYesNo[1];
     int last = lt_ext_prop_count() + LT_GAME_PROPERTY_COUNT - 1;
     s_quitLayout = addLayout(first, last + 1, 0.6f, quitScreenProc, s_quitYesNo[0]);
+}
+
+/* ------------------------------------------------------------ the YAY start
+ * The title's YAY row opens this layout (one blank row, no cursor); its proc
+ * starts the scene once the switch has faded in, as Extras' starts leave
+ * the menu (extrasLeave), or goes back to the title when the start is
+ * refused. */
+
+static int yayScreenProc(int first, int item);
+
+static void buildYayScreen(void)
+{
+    s_yayLayout = -1;
+    if (s_yayStart == NULL) {
+        return;
+    }
+    int r = ui_settings_add_row(20, 112, 600, 40, 0, -1, -1, "", 0.0f, UI_ALIGN_CENTER);
+    s_yayLayout = addLayout(r, r + 1, 0.0f, yayScreenProc, -1);
+}
+
+static int yayScreenProc(int first, int item)
+{
+    (void)item;
+    if (first) {
+        s_yayFired = 0;
+    }
+    if (s_yayFired || lt_fade_status() != 2) {
+        return -1;
+    }
+    s_yayFired = 1;
+    const int title = s_origin == LAYOUT_TITLE_CONTINUE ? LAYOUT_TITLE_CONTINUE : LAYOUT_TITLE_NEW;
+    const int row = s_yayRow[title == LAYOUT_TITLE_NEW ? ENTRY_TITLE13 : ENTRY_TITLE12];
+    ui_settings_save();
+    const int to = s_yayStart != NULL ? s_yayStart() : -1;
+    if (to < 0) {
+        NEGATIVE_SE();
+        gameCursorOn(title, row);
+        return title;
+    }
+    POSITIVE_SE();
+    la_host_leave();
+    gameCursorOn(title, row);
+    return to;
+}
+
+void ui_settings_set_yay_handler(int (*fn)(void))
+{
+    s_yayStart = fn;
 }
 
 int ui_settings_capturing(void)
@@ -4495,19 +4568,32 @@ static int titleRowsAt(int cont, int newGame, int copyright)
    they are.  New Game keeps its place on the New-Game-only layout (51 is
    50's y, as in the PAL data, so the switch from 12 to 13 still pairs
    them in the fade-cancel check). */
+static int yayShown(void)
+{
+    return s_yayRow[ENTRY_TITLE12] >= 0 && s_yayRow[ENTRY_TITLE13] >= 0;
+}
+
 static void placeTitle(void)
 {
+    const int yay = yayShown();
+    const int copyright = yay ? YAY_COPYRIGHT_Y : TITLE_COPYRIGHT_Y;
     texProperty[ROW_TITLE_CONTINUE].dispY = TITLE_Y(0);
-    texProperty[ROW_TITLE_NEW].dispY = texProperty[ROW_TITLE_NEW_ONLY].dispY = TITLE_Y(1);
-    texProperty[ROW_TITLE_COPYRIGHT].dispY = TITLE_COPYRIGHT_Y;
+    texProperty[ROW_TITLE_NEW].dispY = texProperty[ROW_TITLE_NEW_ONLY].dispY =
+        yay ? YAY_Y(2) : TITLE_Y(1);
+    texProperty[ROW_TITLE_COPYRIGHT].dispY = copyright;
     if (ROW_TITLE_COPYRIGHT2 >= 0) {
-        texProperty[ROW_TITLE_COPYRIGHT2].dispY = TITLE_COPYRIGHT_Y;
+        texProperty[ROW_TITLE_COPYRIGHT2].dispY = copyright;
     }
     for (int e = ENTRY_TITLE12; e <= ENTRY_TITLE13; e++) {
+        if (yay) {
+            P(s_yayRow[e])->dispY = YAY_Y(1);
+            P(s_yayRow[e])->dispH = texProperty[ROW_TITLE_NEW].dispH;
+            lt_ext_set_title_sheet(s_yayRow[e], 1);
+        }
         const int rows[2] = {s_entryRow[e], s_quitRow[e]};
         for (int i = 0; i < 2; i++) {
             if (rows[i] >= 0) {
-                P(rows[i])->dispY = TITLE_Y(2 + i);
+                P(rows[i])->dispY = yay ? YAY_Y(3 + i) : TITLE_Y(2 + i);
                 P(rows[i])->dispH = texProperty[ROW_TITLE_NEW].dispH;
                 /* lettered as the title's words are (the Japanese title sheet; the Korean
                    disc has no title variant: the same geometry) */
@@ -4535,6 +4621,12 @@ static void placePause(void)
     }
     const int rowOf[2] = {s_photoRow, s_statesRow};
     const int shown[2] = {ui_photo_available(), s_statesRow >= 0 && ui__states_hosted()};
+    /* in the YAY scene the row opens its scene editor (photo_ui.c) */
+    if (ui_photo_editor_available()) {
+        lt_ext_set_text(s_photoRow, "Edit scene");
+    } else {
+        lt_ext_set_str(s_photoRow, UI_STR_PHOTO_MODE);
+    }
     const int pitch = shown[1] ? PAUSE_PITCH_STATES : PAUSE_PITCH;
     int prev = ROW_PAUSE_OPTIONS, n = 0;
     for (int i = 0; i < 2; i++) {
@@ -4603,7 +4695,8 @@ static void repoint(void)
     if (!pauseRowsOk() || texLayout[LAYOUT_TITLE_CONTINUE].first != ROW_TITLE_CONTINUE ||
         texLayout[LAYOUT_TITLE_NEW].first != ROW_TITLE_NEW_ONLY ||
         !(titleRowsAt(PAL_CONTINUE_Y, PAL_NEW_GAME_Y, PAL_COPYRIGHT_Y) ||
-          titleRowsAt(TITLE_Y(0), TITLE_Y(1), TITLE_COPYRIGHT_Y))) {
+          titleRowsAt(TITLE_Y(0), TITLE_Y(1), TITLE_COPYRIGHT_Y) ||
+          titleRowsAt(YAY_Y(0), YAY_Y(2), YAY_COPYRIGHT_Y))) {
         if (!s_warned) {
             fprintf(stderr, "settings: the layout tables are not the expected ones; no entry\n");
             s_warned = 1;
@@ -4626,6 +4719,17 @@ static void repoint(void)
             lt_ext_layout(s_entryLayout[e])->link = texLayout[g].link;
             texLayout[g].link = s_entryLayout[e];
         }
+    }
+    /* YAY between Continue and New Game (New Game alone: above it) */
+    if (yayShown()) {
+        const int y12 = s_yayRow[ENTRY_TITLE12], y13 = s_yayRow[ENTRY_TITLE13];
+        texProperty[ROW_TITLE_CONTINUE].downItem = y12;
+        P(y12)->upItem = ROW_TITLE_CONTINUE;
+        P(y12)->downItem = ROW_TITLE_NEW;
+        texProperty[ROW_TITLE_NEW].upItem = y12;
+        P(y13)->upItem = -1;
+        P(y13)->downItem = ROW_TITLE_NEW_ONLY;
+        texProperty[ROW_TITLE_NEW_ONLY].upItem = y13;
     }
     /* the Continue screen's prompt between its file select and the files'
        layout (the files' procs run first and hand their item on through it) */
@@ -4686,8 +4790,10 @@ void ui_settings_reset(void)
     ui_touch_edit_page_reset();
     memset(&s_capture, 0, sizeof(s_capture));
     for (int e = 0; e < ENTRY_COUNT; e++) {
-        s_entryRow[e] = s_entryLayout[e] = s_quitRow[e] = -1;
+        s_entryRow[e] = s_entryLayout[e] = s_quitRow[e] = s_yayRow[e] = -1;
     }
+    s_yayLayout = -1;
+    s_yayFired = 0;
     s_photoRow = -1;
     ui__states_reset(); /* the pictures released, the cards' rows -1 */
     s_statesRow = -1;
@@ -4741,7 +4847,8 @@ int ui_settings_entry_item(int item)
     }
     /* the title's port rows (the pause menu's entry is the game's row) */
     for (int e = ENTRY_TITLE12; e <= ENTRY_TITLE13; e++) {
-        if (item >= 0 && (item == s_entryRow[e] || item == s_quitRow[e])) {
+        if (item >= 0 &&
+            (item == s_entryRow[e] || item == s_quitRow[e] || item == s_yayRow[e])) {
             return 1;
         }
     }
@@ -4762,6 +4869,9 @@ void ui_settings_title_mask(int masked)
         }
         if (s_quitRow[e] >= 0) {
             lt_mask_property(s_quitRow[e], masked);
+        }
+        if (s_yayRow[e] >= 0) {
+            lt_mask_property(s_yayRow[e], masked);
         }
     }
     if (pending) {

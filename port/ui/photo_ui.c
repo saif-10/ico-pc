@@ -46,6 +46,19 @@ extern void GetRootPosition(void *pos, void *obj);
 static int s_layout = -1, s_row = -1;
 
 static int photoProc(int first, int item);
+/* the scene editor run in photo mode's place, and whether it runs now */
+static const UiPhotoEditor *s_editor;
+static int s_editing;
+
+void ui_photo_set_editor(const UiPhotoEditor *editor)
+{
+    s_editor = editor;
+}
+
+int ui_photo_editor_available(void)
+{
+    return s_editor != NULL && s_editor->available != NULL && s_editor->available();
+}
 
 const char *ui__photo_film_word(int mode, char *buf, size_t size)
 {
@@ -93,6 +106,10 @@ int ui_photo_layout(void)
 void ui_photo_reset(void)
 {
     s_layout = s_row = -1;
+    if (s_editing && s_editor != NULL) {
+        s_editor->exit();
+    }
+    s_editing = 0;
     ico_photo_exit();
 }
 
@@ -116,6 +133,10 @@ static int photoProc(int first, int item)
             ico_photo_set_subject(NULL);
         }
         ico_photo_enter();
+        s_editing = ui_photo_editor_available();
+        if (s_editing) {
+            s_editor->enter();
+        }
     }
     /* the mouse's motion since the last tick (the window captures it
        while photo mode is open), taken every tick and dropped while the
@@ -131,6 +152,45 @@ static int photoProc(int first, int item)
     memcpy(p.ana, pad[0].ana, sizeof(p.ana));
     if (!ico_photo_active()) {
         ico_photo_enter(); /* came back without a first call (a reset) */
+    }
+    if (s_editing) {
+        /* the scene editor: the camera gets the sticks, Up, Down and R3
+           (nothing while a shoulder edits the object), the editor all */
+        const int grab = s_editor->grabbing(p.held);
+        IcoPhotoPad c;
+        memset(&c, 0, sizeof(c));
+        memset(c.ana, 128, sizeof(c.ana));
+        if (!grab) {
+            const unsigned int keep = ICO_PHOTO_UP | ICO_PHOTO_DOWN | ICO_PHOTO_R3;
+            c.held = p.held & keep;
+            c.pressed = p.pressed & ICO_PHOTO_R3;
+            memcpy(c.ana, p.ana, sizeof(c.ana));
+            if (moved) {
+                const IcoBindings *b = ico_input_live_bindings();
+                const float k = PHOTO_MOUSE_DEG * (b->mouse_sens > 0.0f ? b->mouse_sens : 1.0f);
+                ico_photo_mouse_look((ico_opt_mirror() ? -mdx : mdx) * k,
+                                     (b->mouse_invert_y ? mdy : -mdy) * k);
+            }
+        }
+        (void)ico_photo_update(&c);
+        float eye[3], fwd[3], right[3];
+        if (!ico_photo_pose(eye, fwd, right)) {
+            return -1;
+        }
+        const int step = systemStatus[1] > 0 ? systemStatus[1] : 2;
+        const float dt = (float)step / (systemStatus[0] ? 50.0f : 60.0f);
+        const int sp = ico_photo_speed();
+        const float speed =
+            sp == ICO_PHOTO_SPEED_SLOW ? 0.25f : (sp == ICO_PHOTO_SPEED_FAST ? 4.0f : 1.0f);
+        if (s_editor->update(p.held, p.pressed, p.ana, eye, fwd, right, dt, speed)) {
+            s_editor->exit();
+            s_editing = 0;
+            ico_photo_exit();
+            NEGATIVE_SE();
+            la_host_leave();
+            return ui_settings_photo_back();
+        }
+        return -1;
     }
     if (moved) {
         /* right turns right and up looks up, as the stick; the picture
@@ -498,9 +558,51 @@ static void hudGlyph(int glyph, float x, float mid, float size)
 }
 #endif
 
+#ifdef ICO_RD
+/* the scene editor's panel: its lines, top left, over a dark band */
+static void editorOverlay(const struct RdOverlayCtx *ctx)
+{
+    enum { LINES = 10, SIZE = 160 };
+    static char lines[LINES][SIZE];
+    const int n = s_editor->hud(&lines[0][0], LINES, SIZE);
+    if (n <= 0) {
+        return;
+    }
+    float size = 13.0f, widest = 0.0f;
+    for (int i = 0; i < n; i++) {
+        const float w = ui_measure_menu_text(size, lines[i]);
+        widest = w > widest ? w : widest;
+    }
+    if (widest > HUD_ROOM) {
+        size *= HUD_ROOM / widest;
+        widest = HUD_ROOM;
+    }
+    const float pitch = size * 1.3f, top = 14.0f;
+    ui_begin_overlay(ctx);
+    static const uint8_t panel[4] = {6, 6, 9, 0x58};
+    ui_draw_rect(HUD_X - 8.0f, top - 6.0f, HUD_X + widest + 8.0f, top + pitch * (float)n + 4.0f,
+                 panel);
+    static const uint8_t titleCol[4] = {0x80, 0x7C, 0x70, 0x80}, body[4] = {0x6A, 0x68, 0x62, 0x80},
+                         note[4] = {0x80, 0x78, 0x40, 0x80};
+    float asc, desc, cap;
+    ui_menu_font_metrics(size, &asc, &desc, &cap);
+    for (int i = 0; i < n; i++) {
+        const float mid = top + (float)i * pitch + asc - cap * 0.5f;
+        const uint8_t *col = i == 0 ? titleCol : (lines[i][0] == '>' ? note : body);
+        ui_draw_menu_text(HUD_X, mid, size, col, lines[i], UI_VALIGN_MIDDLE, UI_INK_LIGHT, NULL);
+    }
+    ui_end_overlay();
+}
+#endif
+
 void ui_photo_draw_overlay(const struct RdOverlayCtx *ctx)
 {
 #ifdef ICO_RD
+    if (ctx && s_editing && s_editor != NULL && ico_photo_active() && ui_font_init()) {
+        ui_settings_apply_language();
+        editorOverlay(ctx);
+        return;
+    }
     if (!ctx || !ico_photo_hud() || !ui_font_init()) {
         return;
     }

@@ -31,6 +31,25 @@ int ui_photo_layout(void);
 /* Whether the pause menu offers photo mode: a stage is running (not the
    title's stage 1). */
 int ui_photo_available(void);
+
+/* A scene editor photo mode's screen runs in its place while editor->available()
+   says so (the YAY scene's, port/game/yay_live.c, registered at start): the
+   free camera takes the sticks, Up, Down and R3 only (none while a shoulder
+   is held: editor->grabbing), the editor every button, and its help panel
+   replaces photo mode's.  NULL: none. */
+typedef struct UiPhotoEditor {
+    int (*available)(void);
+    void (*enter)(void);
+    void (*exit)(void);
+    int (*grabbing)(unsigned int held);
+    int (*update)(unsigned int held, unsigned int pressed, const unsigned char ana[4],
+                  const float eye[3], const float fwd[3], const float right[3], float dt,
+                  float speed);
+    int (*hud)(char *lines, int max, int size);
+} UiPhotoEditor;
+void ui_photo_set_editor(const UiPhotoEditor *editor);
+/* 1 when the pause menu's Photo mode row opens the scene editor now */
+int ui_photo_editor_available(void);
 /* Drops the layout (ui_settings_reset). */
 void ui_photo_reset(void);
 

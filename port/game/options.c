@@ -396,8 +396,16 @@ void ico_opt_set_natural_chains(int on)
     s_natural_chains = on != 0;
 }
 
+/* Hard-coded switch: 1 always skips the boot's Sony sign and the opening
+   scene (the game starts at the title), whatever [gameplay] skip_opening
+   says; 0 goes back to the setting */
+#define ICO_FORCE_SKIP_OPENING 1
+
 int ico_opt_skip_opening(void)
 {
+    if (ICO_FORCE_SKIP_OPENING) {
+        return 1;
+    }
     return get(&s_skip_opening, "gameplay.skip_opening");
 }
 

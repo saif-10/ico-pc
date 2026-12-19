@@ -766,3 +766,23 @@ void ico_photo_file_name(char *buf, unsigned size, int year, int mon, int day, i
         snprintf(buf, size, "ico-%04d%02d%02d-%02d%02d%02d.png", year, mon, day, hour, min, sec);
     }
 }
+
+int ico_photo_pose(float eye[3], float fwd[3], float right[3])
+{
+    if (!s.st.active || !s.haveBasis) {
+        return 0;
+    }
+    V3 rows[3], e;
+    pose(&s.st, rows, &e);
+    const V3 f = unit(rows[2]), r = unit(rows[0]);
+    eye[0] = e.x;
+    eye[1] = e.y;
+    eye[2] = e.z;
+    fwd[0] = f.x;
+    fwd[1] = f.y;
+    fwd[2] = f.z;
+    right[0] = r.x;
+    right[1] = r.y;
+    right[2] = r.z;
+    return 1;
+}
