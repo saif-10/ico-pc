@@ -314,7 +314,7 @@ void rd__shadow_fine_log(void)
             "above it on each axis: the count at its full size, the game's step at every texel, "
             "the tent its magnification supplied) up to %u texels a GS pixel, above it and at 1x "
             "the PS2's sizes%s",
-            RD_SR_LEVEL_CAP,
+            rd_sr_level_cap(),
             m == FINE_FORCE ? "; at 1x too (ICO_RD_SHADOW_FINE=force, the tests' switch)" : "");
     rd__shadow_count_log(); /* the full-size count's form (rd_shadow_count.c) */
 }
@@ -748,7 +748,7 @@ static void capLine(float cx, float cy)
     s_sr.saidH = 0u;
     rd__log("shadow levels: the PS2's sizes: the scene at %.4gx%.4g texels a GS pixel, above the "
             "cap of %u (the largest scale the levels were measured at; reported at each change)",
-            (double)cx, (double)cy, RD_SR_LEVEL_CAP);
+            (double)cx, (double)cy, rd_sr_level_cap());
 }
 
 /* the tent across (level -> temporary) and down (temporary -> level) */

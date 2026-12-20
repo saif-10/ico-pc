@@ -2173,9 +2173,15 @@ static float s_laneLastX;
 static GObj *s_shadowGirl;
 static void *s_girlShadow;
 
+static int girlShadowOff(void)
+{
+    const char *e = getenv("ICO_YAY_GIRL_SHADOW_OFF");
+    return e != 0 && *e == '1';
+}
+
 static void girlShadowPoll(void)
 {
-    if (girlGObj == 0 || GOBJ_SUB(girlGObj) == 0) {
+    if (!girlShadowOff() || girlGObj == 0 || GOBJ_SUB(girlGObj) == 0) {
         return;
     }
     if (s_shadowGirl != girlGObj) {

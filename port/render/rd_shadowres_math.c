@@ -6,6 +6,7 @@
  * own. */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "rd_clause.h"
@@ -61,10 +62,22 @@ uint32_t rd_sr_level_scale(float s)
     return (n & 1u) ? n : n + 1u;
 }
 
+uint32_t rd_sr_level_cap(void)
+{
+    static uint32_t s_cap;
+    if (s_cap == 0u) {
+        const char *e = getenv("ICO_RD_SHADOW_CAP");
+        const long v = e ? strtol(e, NULL, 10) : 0;
+        s_cap = v >= 1 && v <= (long)RD_SR_SCALE_MAX ? (uint32_t)v : RD_SR_LEVEL_CAP_FORK;
+    }
+    return s_cap;
+}
+
 bool rd_sr_within_cap(float cx, float cy)
 {
-    return cx <= RD_SR_SCALE_MAX && cy <= RD_SR_SCALE_MAX &&
-           rd_sr_level_scale(cx) <= RD_SR_LEVEL_CAP && rd_sr_level_scale(cy) <= RD_SR_LEVEL_CAP;
+    const uint32_t cap = rd_sr_level_cap();
+    return cx <= RD_SR_SCALE_MAX && cy <= RD_SR_SCALE_MAX && rd_sr_level_scale(cx) <= cap &&
+           rd_sr_level_scale(cy) <= cap;
 }
 
 float rd_sr_box_w(float i, float a, float s, float f)

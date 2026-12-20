@@ -40,6 +40,12 @@ struct RdPerfRecord;
  * on hardware.  Above it the PS2's sizes, as v0.11.6 drew them
  * (RD_SR_WHY_SCALE) */
 #define RD_SR_LEVEL_CAP 3u
+/* The cap in force: RD_SR_LEVEL_CAP, or ICO_RD_SHADOW_CAP (an odd whole 1 ..
+ * 31) when set.  This fork (YAY, a Mac at Resolution window: the scene at
+ * about 8 x 5.7) defaults to RD_SR_LEVEL_CAP_FORK, so the shadow keeps the
+ * picture's sharpness there instead of the PS2's 512 across stretched */
+#define RD_SR_LEVEL_CAP_FORK 9u
+uint32_t rd_sr_level_cap(void);
 /* the count's scales cx, cy within the cap (and RD_SR_SCALE_MAX) */
 bool rd_sr_within_cap(float cx, float cy);
 
