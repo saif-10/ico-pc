@@ -59,6 +59,10 @@ int ico_yay_camera(float *in);
    running (the game's own rule) */
 int ico_yay_bars_want(void);
 
+/* motionOrientManager.c ExecMotionOrient, after each actor's motion, once a
+   tick: Yorda's blink, over the face her motion has set */
+void ico_yay_face(void *self);
+
 /* the window's keys for the scene's shots, 1 when the scene took the press:
      '?'  (slash, shifted or not) during the watermelon: a view of the pair
           from the front eases in, and out again on the next press

@@ -2462,6 +2462,87 @@ void ico_yay_host_poll(void)
     }
 }
 
+/* --- Yorda's blink ------------------------------------------------------- */
+
+/* Her face's first two morph targets are her eyelids (1 shut; the
+   watermelon's own motion holds both at 0.29 as she looks down).  The game
+   never blinks them, so while the scene plays they are shut for a moment
+   every few seconds, over whatever the motion has them at. */
+#define LID_MORPHS 2
+#define BLINK_SHUT 0.10f  /* s to close */
+#define BLINK_HOLD 0.04f  /* s closed */
+#define BLINK_OPEN 0.20f  /* s to open again */
+#define BLINK_MIN 1.8f    /* s from one blink to the next, at least ... */
+#define BLINK_VARY 3.0f   /* ... and up to this much more */
+#define BLINK_TWICE 0.18f /* how often one is followed right away by another */
+#define BLINK_AGAIN 0.42f /* s from the first to it */
+/* her eyeballs' joints follow her head's; shut, the lids are a little inside
+   the balls, which showed through: they are drawn back meanwhile */
+#define EYE_AFTER_HEAD 1
+#define EYES 2
+#define EYE_BACK 0.4f /* cm, behind the lids */
+static double s_blinkAt;
+static float s_lidBase[LID_MORPHS], s_lidSet[LID_MORPHS];
+
+/* 0 .. 1, a sequence of its own: the game's rand() is left as it is */
+static float blinkRandom(void)
+{
+    static unsigned s_seed = 20011206u;
+    s_seed = s_seed * 1664525u + 1013904223u;
+    return (float)(s_seed >> 16) / 65535.0f;
+}
+
+/* motionOrientManager.c ExecMotionOrient, after an actor's motion has set
+   its face, once a tick */
+void ico_yay_face(void *self)
+{
+    if (self != (void *)girlGObj || girlGObj == 0 || !keysLive()) {
+        return;
+    }
+    Sub15C *d = GOBJ_SUB(girlGObj);
+    if (d->morphNum < LID_MORPHS || d->morphWeight == 0) {
+        return;
+    }
+    const double t = sceneSeconds();
+    if (t < s_blinkAt - BLINK_MIN - BLINK_VARY) {
+        s_blinkAt = 0.0; /* the scene started anew */
+    }
+    const float b = (float)(t - s_blinkAt);
+    float shut = 0.0f;
+    if (b >= BLINK_SHUT + BLINK_HOLD + BLINK_OPEN) {
+        s_blinkAt = t + (blinkRandom() < BLINK_TWICE
+                             ? BLINK_AGAIN - (BLINK_SHUT + BLINK_HOLD + BLINK_OPEN)
+                             : BLINK_MIN + BLINK_VARY * blinkRandom());
+    } else if (b >= 0.0f) {
+        shut = b < BLINK_SHUT + BLINK_HOLD
+                   ? smooth01(b / BLINK_SHUT)
+                   : 1.0f - smooth01((b - BLINK_SHUT - BLINK_HOLD) / BLINK_OPEN);
+    }
+    for (int i = 0; i < LID_MORPHS; i++) {
+        /* a motion without face data leaves the weight as it was: then the
+           lid's own place is the one kept from before */
+        if (d->morphWeight[i] != s_lidSet[i]) {
+            s_lidBase[i] = d->morphWeight[i];
+        }
+        s_lidSet[i] = s_lidBase[i] + (1.0f - s_lidBase[i]) * shut;
+        d->morphWeight[i] = s_lidSet[i];
+    }
+    const int head = GetSkeltonFocusNode(girlGObj, HEAD_FOCUS);
+    if (shut > 0.0f && head + EYE_AFTER_HEAD + EYES <= d->nodeNum) {
+        /* the joints are worked out anew each tick; the head's second axis
+           points out of the face */
+        float *joints = (float *)(ICO_WORD)d->nodeMtx;
+        const float *out = joints + head * 16 + 4;
+        const float back = EYE_BACK * (shut < 0.5f ? shut * 2.0f : 1.0f);
+        for (int i = 0; i < EYES; i++) {
+            float *at = joints + (head + EYE_AFTER_HEAD + i) * 16 + 12;
+            for (int k = 0; k < 3; k++) {
+                at[k] -= out[k] * back;
+            }
+        }
+    }
+}
+
 /* --- the host ------------------------------------------------------------ */
 
 static const UiPhotoEditor kEditor = {

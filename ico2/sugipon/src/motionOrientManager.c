@@ -2328,12 +2328,28 @@ static void ExecMotionOrient_jun26(void *self)
     }
 }
 
+/* PC port: the YAY scene's blink, over the face the motion has just set
+   (port/game/yay_live.c); none in a build without the scene */
+extern void ico_yay_face(void *self);
+__attribute__((weak)) void ico_yay_face(void *self)
+{
+    (void)self;
+}
+
+static void execMotionOrient_pal(void *self);
+
 void ExecMotionOrient(void *self)
 {
     if (ICO_JUN26) {
         ExecMotionOrient_jun26(self);
         return;
     }
+    execMotionOrient_pal(self);
+    ico_yay_face(self);
+}
+
+static void execMotionOrient_pal(void *self) /* derived name */
+{
     struct MotCtrl *w = &GOBJ_SUB(self)->ctrl;
 
     if (w->shiftStop != 0) {
