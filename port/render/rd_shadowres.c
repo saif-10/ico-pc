@@ -312,9 +312,9 @@ void rd__shadow_fine_log(void)
     }
     rd__log("shadow levels: at the scene's scale above 1x (the smallest odd whole one at or "
             "above it on each axis: the count at its full size, the game's step at every texel, "
-            "the tent its magnification supplied) up to %u texels a GS pixel, above it and at 1x "
-            "the PS2's sizes%s",
-            rd_sr_level_cap(),
+            "the tent its magnification supplied) up to %u texels a GS pixel (a larger scene's at "
+            "that), at 1x the PS2's sizes%s",
+            RD_SR_LEVEL_CAP,
             m == FINE_FORCE ? "; at 1x too (ICO_RD_SHADOW_FINE=force, the tests' switch)" : "");
     rd__shadow_count_log(); /* the full-size count's form (rd_shadow_count.c) */
 }
@@ -407,7 +407,7 @@ bool rd__shadow_fine_count_wanted(const RdTargetRec *tc)
 {
     float cx, cy;
     return fineMode() != FINE_OFF && g_rd.hasDevice && !s_sr.refused && tc &&
-           countScales(tc, &cx, &cy) && rd_sr_within_cap(cx, cy);
+           countScales(tc, &cx, &cy) && cx <= RD_SR_SCALE_MAX && cy <= RD_SR_SCALE_MAX;
 }
 
 void rd__shadow_fine_count_full(uint32_t color)
@@ -747,8 +747,8 @@ static void capLine(float cx, float cy)
     s_sr.saidW = 2u;
     s_sr.saidH = 0u;
     rd__log("shadow levels: the PS2's sizes: the scene at %.4gx%.4g texels a GS pixel, above the "
-            "cap of %u (the largest scale the levels were measured at; reported at each change)",
-            (double)cx, (double)cy, rd_sr_level_cap());
+            "largest of %g (reported at each change)",
+            (double)cx, (double)cy, (double)RD_SR_SCALE_MAX);
 }
 
 /* the tent across (level -> temporary) and down (temporary -> level) */
@@ -798,7 +798,7 @@ static void tent2(struct Replay *r, int k, uint32_t name)
 static void levelBoxes(int k, const RdTargetRec *dst, int srcLo[2], int srcHi[2],
                        const int srcSize[2], int ofx, int ofy, int repS, int repT)
 {
-    const int Lx = (int)rd_sr_level_scale(s_sr.cx), Ly = (int)rd_sr_level_scale(s_sr.cy);
+    const int Lx = (int)rd_sr_drawn_scale(s_sr.cx), Ly = (int)rd_sr_drawn_scale(s_sr.cy);
     int lo[2] = {0, 0}, hi[2] = {-1, -1};
     const bool any =
         rd_sr_step_box(srcLo[0], srcHi[0], srcSize[0], ofx, (int)dst->w, repS, &lo[0], &hi[0]) &&
@@ -965,7 +965,7 @@ void rd__shadow_fine_screen(const RdStateBlock *st, const RdCmd *c, const RdScre
             ps2Line(cx, cy);
             return; /* 1x: the game's own, no path of its own */
         }
-        if (!rd_sr_within_cap(cx, cy)) {
+        if (cx > RD_SR_SCALE_MAX || cy > RD_SR_SCALE_MAX) {
             capLine(cx, cy);
             say(RD_SR_WHY_SCALE); /* above the cap: the PS2's sizes, v0.11.6's shadow */
             return;
@@ -996,7 +996,7 @@ void rd__shadow_fine_screen(const RdStateBlock *st, const RdCmd *c, const RdScre
         say(RD_SR_WHY_PIPES);
         return;
     }
-    const uint32_t w = dst->w * rd_sr_level_scale(s_sr.cx), h = dst->h * rd_sr_level_scale(s_sr.cy);
+    const uint32_t w = dst->w * rd_sr_drawn_scale(s_sr.cx), h = dst->h * rd_sr_drawn_scale(s_sr.cy);
     if (k == 0 && w == s_sr.failW0 && h == s_sr.failH0) {
         say(RD_SR_WHY_TEXTURES); /* failed at this size before */
         return;

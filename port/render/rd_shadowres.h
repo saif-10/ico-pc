@@ -40,14 +40,14 @@ struct RdPerfRecord;
  * on hardware.  Above it the PS2's sizes, as v0.11.6 drew them
  * (RD_SR_WHY_SCALE) */
 #define RD_SR_LEVEL_CAP 3u
-/* The cap in force: RD_SR_LEVEL_CAP, or ICO_RD_SHADOW_CAP (an odd whole 1 ..
- * 31) when set.  This fork (YAY, a Mac at Resolution window: the scene at
- * about 8 x 5.7) defaults to RD_SR_LEVEL_CAP_FORK, so the shadow keeps the
- * picture's sharpness there instead of the PS2's 512 across stretched */
-#define RD_SR_LEVEL_CAP_FORK 9u
-uint32_t rd_sr_level_cap(void);
 /* the count's scales cx, cy within the cap (and RD_SR_SCALE_MAX) */
 bool rd_sr_within_cap(float cx, float cy);
+/* This fork, above the cap: the levels are drawn at the cap itself from the
+ * count at its full size, not at the PS2's sizes (a Mac's window is about
+ * 6.6 x 5.6).  The step's box and the tent take any count scale; drawn at
+ * the scene's own scale there (7 x 7) the levels cost 20 to 34 ms a picture
+ * on an M-series GPU, the pair's shadows near the camera. */
+uint32_t rd_sr_drawn_scale(float s);
 
 /* why a shadow above 1x is drawn at the PS2's size (RdPerfRecord.shadowFineWhy,
  * the 10 s clause's and --stats' words, rd__shadow_fine_why_word) */
