@@ -25,6 +25,9 @@
  *   INTRO   (no longer started) the camera flies in from over the sea to Ico
  *   WALK    the take's last view held as they rise, then eased over to a
  *           plain follow camera behind Ico on the land side
+ *           (keys during EAT: "?" a view from the front, N and M cuts to close
+ *           shots of Ico and of Yorda; "," at any time the scripted run: Ico
+ *           takes her hand once they are up and runs with her along the beach)
  *   PULL    from the moment they hold hands (ACTGame_FLAG_TETSUNAGI) the
  *           camera pulls out over 2.5 s to the side, framing the pair's
  *           midpoint, and stays there (RUN and after)
@@ -45,6 +48,7 @@
 
 #include "ico_yay.h"
 #include "../core/region.h" /* ico_region_cur, ico_region_stage */
+#include "../input/input.h" /* ico_input_set_scene_pad: the scripted run */
 
 #include "df_pack.h" /* port/data: the members the scene adds */
 #include "game_state_keep.h"
@@ -77,6 +81,7 @@ extern int RequestStageChangeSimple(int no, float speed, float wait, unsigned ch
 extern GObj *boyGObj;                              /* main.c */
 extern GObj *girlGObj;                             /* main.c */
 extern void GetRootPosition(void *pos, GObj *obj); /* geometryManager.c */
+extern int GetSkeltonFocusNode(GObj *self, int focus); /* motionManager2.c */
 extern void SetDirectRootPosition(GObj *self, void *v); /* geometryManager.c */
 extern void SetMotionDirection(GObj *self, float *dir); /* motionManager2.c */
 extern void ico_host_enter_test_stage(int stage);  /* debug.c */
@@ -176,6 +181,14 @@ static int s_handoff; /* 1 while the walk camera takes over from the take */
 /* the "?" close-up: 0 off, 1 easing in (or held), 2 easing back out */
 static int s_close;
 static volatile int s_closePresses; /* the window's presses, taken on the camera tick */
+/* the N and M shots (kShots below; 0 none), and the one the window asked for
+   (-1 none) */
+static int s_shot;
+static volatile int s_shotAsked = -1;
+/* the scripted run (","): 0 off, 1 on (waiting for them to be up, then on) */
+static volatile int s_run;
+static double s_runTookAt; /* since when he has her hand (< 0: he has not) */
+static double s_runGrabAt; /* since when he has been reaching for it (< 0) */
 static double s_closeAt;
 static float s_closeEye[3], s_closeTgt[3], s_closeFov; /* where its ease starts */
 static float s_lastEye[3], s_lastTgt[3], s_lastFov = 50.0f; /* the camera last on screen */
@@ -872,13 +885,86 @@ static void rootOf(GObj *g, float *out)
 #define CLOSE_FOV 42.0f
 static const float kCloseFront[3] = {0.0f, 0.0f, -1.0f}; /* the way they face */
 
-int ico_yay_key_question(void)
+/* The cutaways: a cut to a close shot held on one of the pair's heads, and a
+   cut back.  The eye and the look-at are offsets from the head (world, cm,
+   +y down): they face the sea (-z), Ico on the +x side of Yorda */
+#define HEAD_FOCUS 35 /* GetSkeltonFocusNode's head */
+#define SHOT_FOLLOW 3.0f /* 1/s: how closely the shot follows the head */
+typedef struct {
+    const char *name;
+    int girl;
+    float eye[3], tgt[3], fov;
+} YayShot;
+static const YayShot kShots[] = {
+    {"none", 0, {0}, {0}, 0.0f},
+    {"Ico eating", 0, {35.0f, 5.0f, -200.0f}, {11.0f, 5.0f, 0.0f}, 27.0f},
+    {"Yorda watching", 1, {80.0f, -10.0f, -220.0f}, {0.0f, 12.0f, 0.0f}, 35.0f},
+};
+static float s_shotHead[3]; /* the head as the shot follows it */
+
+static int keysLive(void)
 {
-    if (s_phase != PH_PLAYING || stage_no != s_stage || s_beat != B_EAT || s_eat != 1) {
+    return s_phase == PH_PLAYING && stage_no == s_stage && systemStatus[6] == 0;
+}
+
+int ico_yay_key(int key)
+{
+    if (!keysLive()) {
         return 0;
     }
-    s_closePresses++;
-    return 1;
+    const int eating = s_beat == B_EAT && s_eat == 1;
+    switch (key) {
+    case '?':
+        if (eating) {
+            s_closePresses++;
+        }
+        return eating;
+    case 'n':
+    case 'm':
+        if (eating) {
+            s_shotAsked = key == 'n' ? 1 : 2;
+        }
+        return eating;
+    case ',':
+        if (s_beat == B_OUTRO) {
+            return 0;
+        }
+        s_run = !s_run;
+        s_runTookAt = s_runGrabAt = -1.0;
+        fprintf(stderr, "yay: the scripted run %s\n", s_run ? "asked" : "off");
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* a test's presses: ICO_YAY_KEYS="3?,9n,12m,14c" (s into the scene, and the
+   key; c the comma) */
+static void keysPoll(double t)
+{
+    static int next;
+    const char *q = getenv("ICO_YAY_KEYS");
+    for (int i = 0; i < next && q != 0; i++) {
+        q = strchr(q, ',');
+        q = q != 0 ? q + 1 : 0;
+    }
+    if (q == 0 || *q == 0) {
+        return;
+    }
+    char *key;
+    if (t >= strtod(q, &key)) {
+        ico_yay_key(*key == 'c' ? ',' : *key);
+        next++;
+    }
+}
+
+static void headOf(GObj *g, float *out)
+{
+    const float *m =
+        (const float *)((GetSkeltonFocusNode(g, HEAD_FOCUS) << 6) + GOBJ_SUB(g)->nodeMtx);
+    out[0] = m[12];
+    out[1] = m[13];
+    out[2] = m[14];
 }
 
 /* an eye eased from a to b around the point c (yaw the short way round,
@@ -915,27 +1001,21 @@ static void cameraOut(float *in, const float *eye, const float *tgt, float fov)
 static int closeUpCamera(float *in)
 {
     const double now = sceneSeconds();
-    {
-        /* a test's presses: ICO_YAY_CLOSE_AT="3,9" (s into the watermelon) */
-        static const char *e;
-        static int next;
-        if (now - s_beatStart < 0.1) {
-            e = getenv("ICO_YAY_CLOSE_AT");
-            next = 0;
+    const int asked = s_shotAsked;
+    if (asked >= 0) {
+        /* a cut: the same key again goes back to the take, the other key to
+           its own shot */
+        s_shotAsked = -1;
+        s_shot = asked == s_shot ? 0 : asked;
+        s_close = 0;
+        if (s_shot != 0) {
+            headOf(kShots[s_shot].girl ? girlGObj : boyGObj, s_shotHead);
         }
-        if (e != 0 && s_eat == 1) {
-            const char *q = e;
-            for (int i = 0; i < next && q != 0; i++) {
-                q = strchr(q, ',');
-                q = q != 0 ? q + 1 : 0;
-            }
-            if (q != 0 && *q != 0 && now - s_beatStart >= atof(q)) {
-                s_closePresses++;
-                next++;
-            }
-        }
+        fprintf(stderr, "yay: cut to %s at %.1f s\n", s_shot ? kShots[s_shot].name : "the take",
+                now - s_beatStart);
     }
     if (s_closePresses != 0) {
+        s_shot = 0;
         s_closePresses = 0;
         /* each ease starts from the camera on screen, so a press mid-ease
            turns it round where it is */
@@ -950,6 +1030,16 @@ static int closeUpCamera(float *in)
         s_closeAt = now;
         fprintf(stderr, "yay: the close-up %s at %.1f s\n", s_close == 1 ? "in" : "out",
                 now - s_beatStart);
+    }
+    if (s_shot != 0) {
+        const YayShot *sh = &kShots[s_shot];
+        float h[3], eye[3], tgt[3];
+        headOf(sh->girl ? girlGObj : boyGObj, h);
+        follow3(s_shotHead, h, SHOT_FOLLOW, (float)tickSeconds());
+        add3(eye, s_shotHead, sh->eye);
+        add3(tgt, s_shotHead, sh->tgt);
+        cameraOut(in, eye, tgt, sh->fov);
+        return 1;
     }
     if (s_close == 0) {
         /* the take's: noted as the camera on screen */
@@ -1497,6 +1587,7 @@ static void eatPoll(double t)
                 s_cutFov = s_lastFov;
                 s_close = 0;
             }
+            s_shot = 0; /* a cutaway: cut back to the take's view as they rise */
             if (s_cutSeen) {
                 memcpy(s_eye, s_cutEye, sizeof(s_eye));
                 memcpy(s_tgt, s_cutTgt, sizeof(s_tgt));
@@ -1557,6 +1648,7 @@ static void beatsPoll(void)
     const double bt = t - s_beatStart;
 
     shotsPoll(t);
+    keysPoll(t);
 
     if (s_beat == B_EAT || s_eat == 2) {
         eatPoll(t);
@@ -2226,6 +2318,67 @@ static void laneAssistPoll(void)
     SetDirectRootPosition(boyGObj, p);
 }
 
+/* --- the scripted run (",") ---------------------------------------------- */
+
+/* The pad's part played for the player: once both are up, R1 is held till
+   Ico has her hand (pressed anew while he has not: she is called over), and
+   then the stick is pushed to the picture's left (+x, the open beach) with
+   R1 held on.  The game reads the stick against the camera, so it is worked
+   out from the camera on screen and the run keeps its line while the shot
+   changes. */
+#define RUN_GRAB_HOLD 1.6  /* s R1 is held before it is pressed anew */
+#define RUN_GRAB_GAP 0.2   /* s let go between */
+#define RUN_START 0.35     /* s hand in hand before they set off */
+#define RUN_RAMP 0.8f      /* s from a walk to the run */
+#define RUN_WALK 0.55f     /* the stick's push as they set off */
+#define RUN_STICK_TAKES 48 /* the player's stick past this stops the run */
+static const float kRunDir[2] = {1.0f, 0.0f}; /* world x, z */
+
+static void runPad(IcoPadFrame *f)
+{
+    if (!s_run || !keysLive() || systemStatus[5] != 0 || s_beat == B_OUTRO || girlGObj == 0 ||
+        s_eat != 3 || s_girlSat != 3) {
+        return; /* off, paused, or they are not up yet */
+    }
+    if (abs((int)f->lx - ICO_PAD_STICK_CENTRE) > RUN_STICK_TAKES ||
+        abs((int)f->ly - ICO_PAD_STICK_CENTRE) > RUN_STICK_TAKES) {
+        s_run = 0;
+        fprintf(stderr, "yay: the scripted run off (the player's stick)\n");
+        return;
+    }
+    const double t = sceneSeconds();
+    if (!ACTGame_FLAG_TETSUNAGI()) {
+        s_runTookAt = -1.0;
+        if (s_runGrabAt < 0.0) {
+            s_runGrabAt = t;
+        }
+        if (fmod(t - s_runGrabAt, RUN_GRAB_HOLD + RUN_GRAB_GAP) < RUN_GRAB_HOLD) {
+            f->buttons |= ICO_PAD_R1;
+        }
+        return;
+    }
+    f->buttons |= ICO_PAD_R1;
+    s_runGrabAt = -1.0;
+    if (s_runTookAt < 0.0) {
+        s_runTookAt = t;
+        fprintf(stderr, "yay: the scripted run: hand in hand at %.1f s\n", t);
+    }
+    const float on = (float)(t - s_runTookAt - RUN_START);
+    float fx = s_lastTgt[0] - s_lastEye[0], fz = s_lastTgt[2] - s_lastEye[2];
+    const float n = sqrtf(fx * fx + fz * fz);
+    if (on < 0.0f || n < 1.0f) {
+        return;
+    }
+    fx /= n;
+    fz /= n;
+    /* the camera's forward is (fx, fz) on the ground, its right (fz, -fx) */
+    const float right = kRunDir[0] * fz - kRunDir[1] * fx;
+    const float up = kRunDir[0] * fx + kRunDir[1] * fz;
+    const float push = (RUN_WALK + (1.0f - RUN_WALK) * smooth01(on / RUN_RAMP)) * 127.0f;
+    f->lx = (unsigned char)(ICO_PAD_STICK_CENTRE + (int)(right * push));
+    f->ly = (unsigned char)(ICO_PAD_STICK_CENTRE - (int)(up * push));
+}
+
 void ico_yay_host_poll(void)
 {
     cameraLogPoll();
@@ -2253,6 +2406,10 @@ void ico_yay_host_poll(void)
             s_handoff = 0;
             s_close = 0;
             s_closePresses = 0;
+            s_shot = 0;
+            s_shotAsked = -1;
+            s_run = 0;
+            s_runTookAt = s_runGrabAt = -1.0;
             s_girlStandAfter = 0.0;
             s_fovNow = CAM_FOV;
             setBeat(B_EAT);
@@ -2316,4 +2473,5 @@ void ico_yay_engine_install(void)
 {
     ui_settings_set_yay_handler(ico_yay_start);
     ui_photo_set_editor(&kEditor);
+    ico_input_set_scene_pad(runPad);
 }

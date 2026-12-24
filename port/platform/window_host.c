@@ -2960,6 +2960,24 @@ static int capture_mode(void)
     return ico_mouse_capture_rule(&c);
 }
 
+/* the YAY scene's key (ico_yay.h ico_yay_key), or 0 */
+static int yay_key(SDL_Keycode key)
+{
+    switch (key) {
+    case SDLK_SLASH:
+    case SDLK_QUESTION:
+        return '?';
+    case SDLK_N:
+        return 'n';
+    case SDLK_M:
+        return 'm';
+    case SDLK_COMMA:
+        return ',';
+    default:
+        return 0;
+    }
+}
+
 /* Escape, and Android's Back (SDL_HINT_ANDROID_TRAP_BACK_BUTTON): never a
    quit; Start in play (the pause menu opens), nothing on the game's
    Button configuration screen, Triangle anywhere else
@@ -3939,9 +3957,9 @@ int ico_window_pump(void)
                 }
             } else if (e.key.key == SDLK_F11 || e.key.key == SDLK_F12) {
                 /* a held key's repeats: nothing */
-            } else if ((e.key.key == SDLK_SLASH || e.key.key == SDLK_QUESTION) &&
-                       (e.key.repeat || ico_yay_key_question())) {
-                /* the YAY scene's close-up (ico_yay.h) */
+            } else if (yay_key(e.key.key) != 0 &&
+                       (e.key.repeat || ico_yay_key(yay_key(e.key.key)))) {
+                /* the YAY scene's shots and its run (ico_yay.h) */
             } else if (escape_key(e.key.key)) {
                 escape_event(&e);
             } else if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) &&

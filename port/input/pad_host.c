@@ -152,6 +152,13 @@ int ico_input_mirror(void)
     return ico_opt_mirror();
 }
 
+static void (*s_scene_pad)(IcoPadFrame *f);
+
+void ico_input_set_scene_pad(void (*fn)(IcoPadFrame *f))
+{
+    s_scene_pad = fn;
+}
+
 void ico_input_frame(IcoPadFrame *out)
 {
     ico_input_frame_for_port(0, out);
@@ -287,6 +294,9 @@ int scePadRead(int port, int slot, void *data)
         return 0;
     }
     ico_input_frame_for_port(port, &f);
+    if (port == 0 && s_scene_pad != NULL) {
+        s_scene_pad(&f);
+    }
     /* what this tick read, for the pad recording (input_record.h) */
     if (port == 0) {
         ico_input_record_sample(ico_pad_script_tick(), &f);

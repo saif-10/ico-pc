@@ -80,6 +80,10 @@ int ico_input_mirror(void);
    the live pad, else a centred, released frame. */
 void ico_input_frame(IcoPadFrame *out);
 void ico_input_frame_for_port(int port, IcoPadFrame *out);
+/* A scene's own hand on port 0's frame (the YAY scene's scripted run,
+   port/game/yay_live.c): called with each frame scePadRead hands out, which
+   it may change; NULL (the default) none.  The menus' word is left alone. */
+void ico_input_set_scene_pad(void (*fn)(IcoPadFrame *f));
 /* The menus' button word (active high) out of a 32-byte libpad read buffer:
    bytes 20 and 21, active low. fumi/ios/pad.c reads the default table's
    buttons through it. */

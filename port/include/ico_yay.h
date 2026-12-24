@@ -59,10 +59,17 @@ int ico_yay_camera(float *in);
    running (the game's own rule) */
 int ico_yay_bars_want(void);
 
-/* the window's "?" key (slash, shifted or not): during the watermelon, a
-   close-up from the front eases in, and out again on the next press;
-   1 when the scene took the press */
-int ico_yay_key_question(void);
+/* the window's keys for the scene's shots, 1 when the scene took the press:
+     '?'  (slash, shifted or not) during the watermelon: a view of the pair
+          from the front eases in, and out again on the next press
+     'n'  during the watermelon: cut to a close shot of Ico eating, and back
+          on the next press
+     'm'  the same, of Yorda watching him
+     ','  the scripted run: once both are up Ico takes her hand and runs
+          with her to the left of the picture by himself; pressed during the
+          watermelon it waits for them to get up.  The next press, or the
+          player's stick, stops it */
+int ico_yay_key(int key);
 
 /* s_init.c _soundSeDefPlay: 1 while the scene keeps every sound effect
    quiet (the beach's wind loops, footsteps, the cutscene's): its music is
