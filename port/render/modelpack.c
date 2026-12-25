@@ -54,6 +54,7 @@ static struct {
     int *table; /* open addressing: entry + 1, 0 empty */
     uint32_t tableMask;
     ModelpackStats stats;
+    uint64_t stageOf, stage; /* modelpack_set_stage: stage's file drawn for stageOf */
     /* dumps */
     int dumpDirReady; /* 0 not tried, 1 made, -1 failed */
     char dumpDir[1100];
@@ -867,7 +868,39 @@ int modelpack_lookup(uint64_t hash)
         return -1;
     }
     int e = findHash(hash);
+    if (e >= 0 && s_mp.stage != 0 && hash == s_mp.stageOf) {
+        const int s = findHash(s_mp.stage);
+        if (s >= 0 && !s_mp.e[s].declined) {
+            return s;
+        }
+    }
     return e >= 0 && !s_mp.e[e].declined ? e : -1;
+}
+
+static bool retireStage(uint64_t hash, bool replaced, void *user)
+{
+    return replaced && hash == *(const uint64_t *)user;
+}
+
+void modelpack_set_stage(uint64_t hash, uint64_t stage)
+{
+    if (stage == hash) {
+        stage = 0;
+    }
+    if (stage == s_mp.stage && (stage == 0 || hash == s_mp.stageOf)) {
+        return;
+    }
+    const int was = modelpack_lookup(hash);
+    uint64_t old = s_mp.stageOf;
+    const int other = s_mp.stage != 0 && old != hash;
+    s_mp.stageOf = hash;
+    s_mp.stage = stage;
+    if (other) { /* the part that had a stage goes back to its own file */
+        rd_vu_mesh_retire(retireStage, &old);
+    }
+    if (modelpack_lookup(hash) != was) {
+        rd_vu_mesh_retire(retireStage, &hash);
+    }
 }
 
 static void decline(PackMesh *m, const char *part, const char *fmt, ...)
@@ -898,7 +931,8 @@ RdMesh modelpack_create(int entry, const RdVuMeshDesc *orig, const char *name, u
     }
     const char *part = name ? name : orig->debugName;
     float normalW = 0.0f;
-    if (rd_vu_mesh_desc_hash(orig, NULL, &normalW) != m->hash) {
+    const uint64_t oh = rd_vu_mesh_desc_hash(orig, NULL, &normalW);
+    if (oh != m->hash && !(s_mp.stage != 0 && oh == s_mp.stageOf && m->hash == s_mp.stage)) {
         return (RdMesh){0}; /* not the part this entry is for: nothing to decline */
     }
     const uint32_t oq = orig->qwPerVertex;

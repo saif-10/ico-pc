@@ -507,6 +507,25 @@ static void indexChecks(void)
               modelpack_lookup(h[1]) >= 0,
           "another part's desc: no mesh, the entry kept");
 
+    /* stages: h[2]'s file drawn for the part h[0], and back */
+    const int own = modelpack_lookup(h[0]), other = modelpack_lookup(h[2]);
+    m = modelpack_create(own, &s_o[0].d, NULL, 0);
+    RdMesh keep = modelpack_create(other, &s_o[2].d, NULL, 0);
+    modelpack_set_stage(h[0], h[2]);
+    CHECK(modelpack_lookup(h[0]) == other && modelpack_lookup(h[2]) == other,
+          "a stage's file stands in for the part's own");
+    CHECK(!rd_vu_mesh_valid(m) && rd_vu_mesh_valid(keep), "only that part's meshes retired");
+    m = modelpack_create(modelpack_lookup(h[0]), &s_o[0].d, NULL, 0);
+    CHECK(m.id != 0 && rd_vu_mesh_hash(m) == h[0], "the stage makes a mesh of the part");
+    modelpack_set_stage(h[0], h[2]);
+    CHECK(rd_vu_mesh_valid(m), "the same stage again retires nothing");
+    modelpack_set_stage(h[0], h[5]);
+    CHECK(modelpack_lookup(h[0]) == own, "a stage without a file: the part's own");
+    modelpack_set_stage(h[5], h[2]);
+    CHECK(modelpack_lookup(h[5]) < 0, "a part without a file takes no stage");
+    modelpack_set_stage(h[0], h[0]);
+    CHECK(modelpack_lookup(h[0]) == own, "the part's own file again");
+
     /* nothing installed */
     modelpack_shutdown();
     mkdirs("e");

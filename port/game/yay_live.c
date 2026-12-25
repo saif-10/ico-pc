@@ -49,6 +49,7 @@
 #include "ico_yay.h"
 #include "../core/region.h" /* ico_region_cur, ico_region_stage */
 #include "../input/input.h" /* ico_input_set_scene_pad: the scripted run */
+#include "../render/modelpack.h" /* modelpack_set_stage: the slice, bitten */
 
 #include "df_pack.h" /* port/data: the members the scene adds */
 #include "game_state_keep.h"
@@ -1917,10 +1918,62 @@ static void edSay(const char *msg)
     fprintf(stderr, "yay: editor: %s\n", msg);
 }
 
+/* His slice once he lets go of it: the ending's motion stops with it in the
+   air where his hands were, so it drops from there and stands in the sand on
+   its rind.  Its object is the one that drew SLICE_HASH (hashes: below). */
+#define SLICE_HASH 0xe2250cc200305624ull /* watermelon_br01's flesh */
+#define SLICE_ROUND 23.7f                /* cm, the rind's radius ... */
+#define SLICE_MID 1.7f                   /* ... about this height of the piece */
+#define SLICE_LET_GO 0.12f               /* s after the last bite */
+#define SLICE_GRAVITY 760.0f             /* cm/s2 */
+#define SLICE_SINK 2.5f                  /* cm it stands in the sand */
+
+extern void GetLowerPlaneCollision(ClipWork *w, float *pos); /* motionManager2.c */
+
+static Sub15C *s_slice;
+
+static void sliceFall(double t)
+{
+    static float s_from, s_set, s_drop;
+    static int s_falling;
+    if (s_eat < 2 || s_slice == 0 || s_slice->nodeMtx == 0) {
+        s_falling = 0;
+        return;
+    }
+    float *m = (float *)(ICO_WORD)s_slice->nodeMtx;
+    if (!s_falling || m[13] != s_set) { /* where the motion has it */
+        s_from = m[13];
+    }
+    if (!s_falling) {
+        ClipWork w;
+        memset(&w, 0, sizeof(w));
+        float p[4] = {m[12], m[13] - 100.0f, m[14], 1.0f};
+        GetLowerPlaneCollision(&w, p);
+        float low = -1e9f; /* the lowest of the rind's edge (+y is down) */
+        for (int i = 0; i <= 24; i++) {
+            const float a = 3.14159265f * ((float)i / 24.0f - 0.5f);
+            const float y = m[1] * SLICE_ROUND * cosf(a) +
+                            m[5] * (SLICE_MID + SLICE_ROUND * sinf(a)) + m[13];
+            low = y > low ? y : low;
+        }
+        s_drop = w.floor.elem != 0 ? w.pt[2][1] + SLICE_SINK - low : 0.0f;
+        s_drop = s_drop > 0.0f ? s_drop : 0.0f;
+        s_falling = 1;
+        fprintf(stderr, "yay: the slice drops %.0f cm to the sand\n", s_drop);
+    }
+    const float on = (float)(t - s_eatEndAt) - SLICE_LET_GO;
+    const float fell = on > 0.0f ? 0.5f * SLICE_GRAVITY * on * on : 0.0f;
+    m[13] = s_from + (fell < s_drop ? fell : s_drop);
+    s_set = m[13];
+}
+
 int ico_yay_hide_mesh(const void *obj, unsigned long long hash)
 {
     if (obj == 0 || s_phase != PH_PLAYING) {
         return 0;
+    }
+    if (hash == SLICE_HASH) {
+        s_slice = (Sub15C *)(ICO_WORD)obj;
     }
     if (hashIn(kHiddenBeach, (int)(sizeof(kHiddenBeach) / sizeof(kHiddenBeach[0])), hash)) {
         return s_inTrees;
@@ -2337,7 +2390,6 @@ static void laneAssistPoll(void)
 /* The run follows the water's edge, which goes away from the open beach at an
    angle: where the sand is SHORE_Y high (+y is down), looked up along the
    beach once, as the run is asked, and rounded off. */
-extern void GetLowerPlaneCollision(ClipWork *w, float *pos); /* motionManager2.c */
 #define SHORE_Y 112.0f
 #define SHORE_X0 -9000.0f
 #define SHORE_STEP 500.0f
@@ -2477,6 +2529,7 @@ void ico_yay_host_poll(void)
             s_outroFaded = 0;
             s_lastPadTick = 0;
             s_eat = 0;
+            s_slice = 0;
             s_handoff = 0;
             s_close = 0;
             s_closePresses = 0;
@@ -2523,6 +2576,7 @@ void ico_yay_host_poll(void)
         laneAssistPoll();
         edApply();
         girlShadowPoll();
+        sliceFall(sceneSeconds());
         beatsPoll();
         const unsigned int t = now - s_upTick;
         if (t >= s_nextLog) {
@@ -2677,6 +2731,22 @@ static void eatingMouth(Sub15C *d, double t)
     s_moved = chew > 0.0f;
 }
 
+/* His slice of the melon (watermelon_br01's flesh), a bite smaller each time
+   his mouth shuts.  The stages are files of the player's own model pack, named
+   by the part's hash plus the bites gone; without them (the folder "YAY
+   watermelon" taken out) the slice is the game's own and stays whole. */
+#define SLICE_BITES 5
+
+static void eatSlice(double t)
+{
+    int gone = s_eat >= 2 ? SLICE_BITES : 0;
+    if (s_eat == 1 && t - s_eatAt >= BITE_SHUT) {
+        gone = 1 + (int)((t - s_eatAt - BITE_SHUT) / EAT_BITE);
+        gone = gone > SLICE_BITES ? SLICE_BITES : gone;
+    }
+    modelpack_set_stage(SLICE_HASH, SLICE_HASH + (unsigned)gone);
+}
+
 /* motionOrientManager.c ExecMotionOrient, after an actor's motion has set
    its face, once a tick */
 void ico_yay_face(void *self)
@@ -2708,6 +2778,7 @@ void ico_yay_face(void *self)
     }
     if (boy) {
         eatingMouth(d, t);
+        eatSlice(t);
     }
     const int head = GetSkeltonFocusNode((GObj *)self, HEAD_FOCUS);
     if (head + EYE_AFTER_HEAD + EYES > d->nodeNum) {

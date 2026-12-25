@@ -109,6 +109,13 @@ void modelpack_shutdown(void);
  * no file of that hash, or declined. */
 int modelpack_lookup(uint64_t hash);
 
+/* One part at a time can have stages: from now on the file named `stage` is
+ * drawn for the part `hash` (its meshes are retired, so the next draw makes
+ * the new one).  Only a part that has a file of its own takes a stage, and a
+ * stage without a file leaves that one drawn.  stage 0 or hash: its own file
+ * again.  Cheap to call every tick with the same values. */
+void modelpack_set_stage(uint64_t hash, uint64_t stage);
+
 /* A mesh that draws entry's model in the place of the part orig describes
  * (rd_create_vu_mesh_replacement; name names the record, NULL: orig's).
  * boneCount: the object's skeleton node count (Sub15C.nodeNum) for a
