@@ -1364,6 +1364,20 @@ static void getCloth4D_preProcess_ntscaug6(Cloth4D *c, float g, float damp, floa
     }
 }
 
+/* PC port: the YAY scene's hair, over the directions the columns are pulled
+   toward (port/game/yay_live.c), and how much of the wind it takes; the
+   game's own in a build without the scene */
+extern float ico_yay_hair(void *gobj, int node, int tight, float *rest, int nx);
+__attribute__((weak)) float ico_yay_hair(void *gobj, int node, int tight, float *rest, int nx)
+{
+    (void)gobj;
+    (void)node;
+    (void)tight;
+    (void)rest;
+    (void)nx;
+    return 1.0f;
+}
+
 static void getCloth4D_preProcess(Cloth4D *c, float g, float damp, float z, float w, int tight,
                                   void *qa, void *qb)
 {
@@ -1425,6 +1439,7 @@ static void getCloth4D_preProcess(Cloth4D *c, float g, float damp, float z, floa
         nrm[i]->w = 1.0f;
         va[i].w = 0.0f;
     }
+    w *= ico_yay_hair(c->gobj, cfg->cols[0].link[0].node, tight, &va[0].x, nx); /* PC port */
     {
         float mx[16];
         float wpow;

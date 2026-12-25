@@ -897,7 +897,7 @@ typedef struct {
 } YayShot;
 static const YayShot kShots[] = {
     {"none", 0, {0}, {0}, 0.0f},
-    {"Ico eating", 0, {35.0f, 5.0f, -200.0f}, {11.0f, 5.0f, 0.0f}, 27.0f},
+    {"Ico eating", 0, {-90.0f, 12.0f, -180.0f}, {0.0f, 9.0f, 0.0f}, 27.0f},
     {"Yorda watching", 1, {80.0f, -10.0f, -220.0f}, {0.0f, 12.0f, 0.0f}, 35.0f},
 };
 static float s_shotHead[3]; /* the head as the shot follows it */
@@ -1483,7 +1483,7 @@ static int boyGetupMot(void)
     return e != 0 ? atoi(e) : BOY_MOT_GETUP;
 }
 #define BOY_GETUP_MAX 4.0 /* s: the rise's end is waited for no longer */
-static double s_eatEndAt;
+static double s_eatAt, s_eatEndAt;
 /* the take's camera, as last seen (world, +y down), and its field of view */
 static int s_cutSeen;
 
@@ -1563,6 +1563,7 @@ static void eatPoll(double t)
             scpPlayMot(boyGObj, BOY_MOT_EAT);
             scpPlayMot(girlGObj, GIRL_MOT_EAT);
             s_eat = 1;
+            s_eatAt = t;
             s_cutSeen = 0;
             fprintf(stderr, "yay: the watermelon starts at %.1f s\n", t);
         }
@@ -2322,8 +2323,8 @@ static void laneAssistPoll(void)
 
 /* The pad's part played for the player: once both are up, R1 is held till
    Ico has her hand (pressed anew while he has not: she is called over), and
-   then the stick is pushed to the picture's left (+x, the open beach) with
-   R1 held on.  The game reads the stick against the camera, so it is worked
+   then the stick is pushed to the picture's left, along the water's edge
+   toward the open beach (+x), with R1 held on.  The game reads the stick against the camera, so it is worked
    out from the camera on screen and the run keeps its line while the shot
    changes. */
 #define RUN_GRAB_HOLD 1.6  /* s R1 is held before it is pressed anew */
@@ -2332,7 +2333,64 @@ static void laneAssistPoll(void)
 #define RUN_RAMP 0.8f      /* s from a walk to the run */
 #define RUN_WALK 0.55f     /* the stick's push as they set off */
 #define RUN_STICK_TAKES 48 /* the player's stick past this stops the run */
-static const float kRunDir[2] = {1.0f, 0.0f}; /* world x, z */
+
+/* The run follows the water's edge, which goes away from the open beach at an
+   angle: where the sand is SHORE_Y high (+y is down), looked up along the
+   beach once, as the run is asked, and rounded off. */
+extern void GetLowerPlaneCollision(ClipWork *w, float *pos); /* motionManager2.c */
+#define SHORE_Y 112.0f
+#define SHORE_X0 -9000.0f
+#define SHORE_STEP 500.0f
+#define SHORE_N 54            /* to x 17500, where the cliffs come down to the sea */
+#define SHORE_LAND_Z -1000.0f /* searched from the sand ... */
+#define SHORE_SEA_Z -9000.0f  /* ... out to the sea */
+#define SHORE_SEEK 100.0f
+#define SHORE_ROUND 3         /* times it is averaged with its neighbours */
+#define SHORE_AHEAD 900.0f    /* cm ahead they make for */
+static float s_shoreZ[SHORE_N];
+
+static void shoreFind(void)
+{
+    float last = -2200.0f;
+    for (int i = 0; i < SHORE_N; i++) {
+        float was = 0.0f;
+        int have = 0;
+        for (float z = SHORE_LAND_Z; z > SHORE_SEA_Z; z -= SHORE_SEEK) {
+            ClipWork w;
+            memset(&w, 0, sizeof(w));
+            float p[4] = {SHORE_X0 + SHORE_STEP * (float)i, -1500.0f, z, 1.0f};
+            GetLowerPlaneCollision(&w, p);
+            if (w.floor.elem == 0) {
+                have = 0;
+                continue;
+            }
+            const float y = w.pt[2][1];
+            if (y >= SHORE_Y) {
+                last = have ? z + SHORE_SEEK * (y - SHORE_Y) / (y - was) : z;
+                break;
+            }
+            was = y;
+            have = 1;
+        }
+        s_shoreZ[i] = last;
+    }
+    for (int n = 0; n < SHORE_ROUND; n++) {
+        float before = s_shoreZ[0];
+        for (int i = 1; i < SHORE_N - 1; i++) {
+            const float here = s_shoreZ[i];
+            s_shoreZ[i] = 0.25f * before + 0.5f * here + 0.25f * s_shoreZ[i + 1];
+            before = here;
+        }
+    }
+}
+
+static float shoreAt(float x)
+{
+    float k = (x - SHORE_X0) / SHORE_STEP;
+    k = k < 0.0f ? 0.0f : k > (float)(SHORE_N - 1) - 0.001f ? (float)(SHORE_N - 1) - 0.001f : k;
+    const int i = (int)k;
+    return s_shoreZ[i] + (s_shoreZ[i + 1] - s_shoreZ[i]) * (k - (float)i);
+}
 
 static void runPad(IcoPadFrame *f)
 {
@@ -2361,8 +2419,20 @@ static void runPad(IcoPadFrame *f)
     s_runGrabAt = -1.0;
     if (s_runTookAt < 0.0) {
         s_runTookAt = t;
+        shoreFind();
         fprintf(stderr, "yay: the scripted run: hand in hand at %.1f s\n", t);
     }
+    float at[3];
+    rootOf(boyGObj, at);
+    if (at[0] > SHORE_X0 + SHORE_STEP * (float)(SHORE_N - 1) - SHORE_AHEAD) {
+        s_run = 0;
+        fprintf(stderr, "yay: the scripted run off (the beach's end)\n");
+        return;
+    }
+    float dx = SHORE_AHEAD, dz = shoreAt(at[0] + SHORE_AHEAD) - at[2];
+    const float d = sqrtf(dx * dx + dz * dz);
+    dx /= d;
+    dz /= d;
     const float on = (float)(t - s_runTookAt - RUN_START);
     float fx = s_lastTgt[0] - s_lastEye[0], fz = s_lastTgt[2] - s_lastEye[2];
     const float n = sqrtf(fx * fx + fz * fz);
@@ -2372,11 +2442,15 @@ static void runPad(IcoPadFrame *f)
     fx /= n;
     fz /= n;
     /* the camera's forward is (fx, fz) on the ground, its right (fz, -fx) */
-    const float right = kRunDir[0] * fz - kRunDir[1] * fx;
-    const float up = kRunDir[0] * fx + kRunDir[1] * fz;
-    const float push = (RUN_WALK + (1.0f - RUN_WALK) * smooth01(on / RUN_RAMP)) * 127.0f;
-    f->lx = (unsigned char)(ICO_PAD_STICK_CENTRE + (int)(right * push));
-    f->ly = (unsigned char)(ICO_PAD_STICK_CENTRE - (int)(up * push));
+    const float right = dx * fz - dz * fx;
+    const float up = dx * fx + dz * fz;
+    /* to the stick's square edge, not a circle's: at an angle a push of 127
+       rounds to just under what the game takes for a run */
+    const float most = fabsf(right) > fabsf(up) ? fabsf(right) : fabsf(up);
+    const float full = 127.0f / (most > 0.7072f ? most : 0.7072f);
+    const float push = (RUN_WALK + (1.0f - RUN_WALK) * smooth01(on / RUN_RAMP)) * full;
+    f->lx = (unsigned char)(ICO_PAD_STICK_CENTRE + (int)lroundf(right * push));
+    f->ly = (unsigned char)(ICO_PAD_STICK_CENTRE - (int)lroundf(up * push));
 }
 
 void ico_yay_host_poll(void)
@@ -2462,12 +2536,11 @@ void ico_yay_host_poll(void)
     }
 }
 
-/* --- Yorda's blink ------------------------------------------------------- */
+/* --- the faces: blinks, and Ico's eating ---------------------------------- */
 
-/* Her face's first two morph targets are her eyelids (1 shut; the
-   watermelon's own motion holds both at 0.29 as she looks down).  The game
-   never blinks them, so while the scene plays they are shut for a moment
-   every few seconds, over whatever the motion has them at. */
+/* Both faces' first two morph targets are the eyelids (1 shut).  The game
+   never blinks them here, so while the scene plays they are shut for a
+   moment every few seconds, over whatever the motion has them at. */
 #define LID_MORPHS 2
 #define BLINK_SHUT 0.10f  /* s to close */
 #define BLINK_HOLD 0.04f  /* s closed */
@@ -2476,63 +2549,177 @@ void ico_yay_host_poll(void)
 #define BLINK_VARY 3.0f   /* ... and up to this much more */
 #define BLINK_TWICE 0.18f /* how often one is followed right away by another */
 #define BLINK_AGAIN 0.42f /* s from the first to it */
-/* her eyeballs' joints follow her head's; shut, the lids are a little inside
+/* the eyeballs' joints follow the head's; shut, the lids are a little inside
    the balls, which showed through: they are drawn back meanwhile */
 #define EYE_AFTER_HEAD 1
 #define EYES 2
 #define EYE_BACK 0.4f /* cm, behind the lids */
-static double s_blinkAt;
-static float s_lidBase[LID_MORPHS], s_lidSet[LID_MORPHS];
+typedef struct {
+    double blinkAt;
+    unsigned seed;
+    float lidBase[LID_MORPHS], lidSet[LID_MORPHS];
+} YayFace;
+static YayFace s_girlFace = {.seed = 20011206u}, s_boyFace = {.blinkAt = 1.1, .seed = 20020220u};
+
+/* Ico's mouth and eyes over the watermelon.  Its motion moves neither: the
+   mouth stays shut, and the eyes are rolled down past the lids.  He bites
+   every 90 of its frames; the times are seconds into one bite. */
+#define MOUTH_OPEN 5    /* morph target: the mouth wide open */
+#define MOUTH_PURSE 11  /* morph target: the lips drawn together */
+#define EAT_BITE 3.0f   /* s from one bite to the next */
+#define BITE_FROM 0.18f /* he opens up ... */
+#define BITE_WIDE 0.42f /* ... wide, as he goes in ... */
+#define BITE_SHUT 0.66f /* ... and bites */
+#define BITE_AMOUNT 0.85f
+#define CHEW_HZ 2.3f
+#define CHEW_AMOUNT 0.34f
+#define CHEW_PURSE 0.45f
+#define CHEW_AFTER 1.6f   /* s he chews on once he gets up */
+#define EAT_LIDS 0.10f    /* the lids lowered, looking at the melon */
+#define EAT_GAZE 0.21f    /* rad the eyes look down from straight ahead */
+#define EAT_GAZE_EASE 0.4f /* s into it, and out */
 
 /* 0 .. 1, a sequence of its own: the game's rand() is left as it is */
-static float blinkRandom(void)
+static float blinkRandom(YayFace *f)
 {
-    static unsigned s_seed = 20011206u;
-    s_seed = s_seed * 1664525u + 1013904223u;
-    return (float)(s_seed >> 16) / 65535.0f;
+    f->seed = f->seed * 1664525u + 1013904223u;
+    return (float)(f->seed >> 16) / 65535.0f;
+}
+
+/* how far the lids are shut by the blink, 0 .. 1 */
+static float blinkNow(YayFace *f, double t)
+{
+    if (t < f->blinkAt - BLINK_MIN - BLINK_VARY) {
+        f->blinkAt = 0.0; /* the scene started anew */
+    }
+    const float b = (float)(t - f->blinkAt);
+    if (b >= BLINK_SHUT + BLINK_HOLD + BLINK_OPEN) {
+        f->blinkAt = t + (blinkRandom(f) < BLINK_TWICE
+                              ? BLINK_AGAIN - (BLINK_SHUT + BLINK_HOLD + BLINK_OPEN)
+                              : BLINK_MIN + BLINK_VARY * blinkRandom(f));
+        return 0.0f;
+    }
+    if (b < 0.0f) {
+        return 0.0f;
+    }
+    return b < BLINK_SHUT + BLINK_HOLD
+               ? smooth01(b / BLINK_SHUT)
+               : 1.0f - smooth01((b - BLINK_SHUT - BLINK_HOLD) / BLINK_OPEN);
+}
+
+/* how far this is his eating face, 0 .. 1 */
+static float eatingFace(double t)
+{
+    if (s_eat == 1) {
+        return smooth01((float)(t - s_eatAt) / EAT_GAZE_EASE);
+    }
+    return s_eat == 2 ? 1.0f - smooth01((float)(t - s_eatEndAt) / EAT_GAZE_EASE) : 0.0f;
+}
+
+/* the eyeballs turned to look EAT_GAZE down from where the head faces, `on`
+   of the way from where the motion has them */
+static void eatingGaze(float *joints, int head, float on)
+{
+    const float *h = joints + head * 16;
+    const float c = cosf(EAT_GAZE), n = sinf(EAT_GAZE);
+    float want[3][3];
+    for (int k = 0; k < 3; k++) { /* about the head's third axis, ear to ear */
+        want[0][k] = h[k] * c + h[4 + k] * n;
+        want[1][k] = h[4 + k] * c - h[k] * n;
+        want[2][k] = h[8 + k];
+    }
+    for (int i = 0; i < EYES; i++) {
+        float *e = joints + (head + EYE_AFTER_HEAD + i) * 16;
+        for (int r = 0; r < 3; r++) {
+            float v[3], len = 0.0f, was = 0.0f;
+            for (int k = 0; k < 3; k++) {
+                v[k] = e[r * 4 + k] + (want[r][k] - e[r * 4 + k]) * on;
+                len += v[k] * v[k];
+                was += e[r * 4 + k] * e[r * 4 + k];
+            }
+            const float to = len > 0.0f ? sqrtf(was / len) : 0.0f;
+            for (int k = 0; k < 3; k++) {
+                e[r * 4 + k] = v[k] * to;
+            }
+        }
+    }
+}
+
+/* the mouth: wide as he goes in for a bite, chewing the rest of the time */
+static void eatingMouth(Sub15C *d, double t)
+{
+    static int s_moved;
+    float open = 0.0f, purse = 0.0f;
+    float chew = s_eat == 1 ? 1.0f : 0.0f;
+    if (s_eat >= 2) {
+        const float since = (float)(t - s_eatEndAt);
+        chew = since < CHEW_AFTER ? 1.0f - smooth01(since / CHEW_AFTER) : 0.0f;
+    }
+    if (chew <= 0.0f && !s_moved) {
+        return;
+    }
+    const float at = fmodf((float)(t - s_eatAt), EAT_BITE);
+    if (s_eat == 1 && at > BITE_FROM && at < BITE_SHUT) {
+        open = BITE_AMOUNT * (at < BITE_WIDE
+                                  ? smooth01((at - BITE_FROM) / (BITE_WIDE - BITE_FROM))
+                                  : 1.0f - smooth01((at - BITE_WIDE) / (BITE_SHUT - BITE_WIDE)));
+    } else if (chew > 0.0f) {
+        const float w = 0.5f - 0.5f * cosf((at - BITE_SHUT) * CHEW_HZ * 6.2831853f);
+        open = CHEW_AMOUNT * w * chew;
+        purse = CHEW_PURSE * (1.0f - w) * chew;
+        if (s_eat == 1 && at <= BITE_FROM) { /* swallowed: still before the bite */
+            open *= 1.0f - smooth01(at / BITE_FROM);
+            purse *= 1.0f - smooth01(at / BITE_FROM);
+        }
+    }
+    d->morphWeight[MOUTH_OPEN] = open;
+    d->morphWeight[MOUTH_PURSE] = purse;
+    s_moved = chew > 0.0f;
 }
 
 /* motionOrientManager.c ExecMotionOrient, after an actor's motion has set
    its face, once a tick */
 void ico_yay_face(void *self)
 {
-    if (self != (void *)girlGObj || girlGObj == 0 || !keysLive()) {
+    if (self == 0 || !keysLive() || (self != (void *)girlGObj && self != (void *)boyGObj)) {
         return;
     }
-    Sub15C *d = GOBJ_SUB(girlGObj);
-    if (d->morphNum < LID_MORPHS || d->morphWeight == 0) {
+    const int boy = self == (void *)boyGObj;
+    YayFace *f = boy ? &s_boyFace : &s_girlFace;
+    Sub15C *d = GOBJ_SUB((GObj *)self);
+    if (d->morphNum <= (boy ? MOUTH_PURSE : LID_MORPHS) || d->morphWeight == 0) {
         return;
     }
     const double t = sceneSeconds();
-    if (t < s_blinkAt - BLINK_MIN - BLINK_VARY) {
-        s_blinkAt = 0.0; /* the scene started anew */
-    }
-    const float b = (float)(t - s_blinkAt);
-    float shut = 0.0f;
-    if (b >= BLINK_SHUT + BLINK_HOLD + BLINK_OPEN) {
-        s_blinkAt = t + (blinkRandom() < BLINK_TWICE
-                             ? BLINK_AGAIN - (BLINK_SHUT + BLINK_HOLD + BLINK_OPEN)
-                             : BLINK_MIN + BLINK_VARY * blinkRandom());
-    } else if (b >= 0.0f) {
-        shut = b < BLINK_SHUT + BLINK_HOLD
-                   ? smooth01(b / BLINK_SHUT)
-                   : 1.0f - smooth01((b - BLINK_SHUT - BLINK_HOLD) / BLINK_OPEN);
-    }
+    const float shut = blinkNow(f, t);
+    const float eating = boy ? eatingFace(t) : 0.0f;
     for (int i = 0; i < LID_MORPHS; i++) {
         /* a motion without face data leaves the weight as it was: then the
            lid's own place is the one kept from before */
-        if (d->morphWeight[i] != s_lidSet[i]) {
-            s_lidBase[i] = d->morphWeight[i];
+        if (d->morphWeight[i] != f->lidSet[i]) {
+            f->lidBase[i] = d->morphWeight[i];
         }
-        s_lidSet[i] = s_lidBase[i] + (1.0f - s_lidBase[i]) * shut;
-        d->morphWeight[i] = s_lidSet[i];
+        float lid = f->lidBase[i];
+        if (lid < EAT_LIDS * eating) {
+            lid = EAT_LIDS * eating;
+        }
+        f->lidSet[i] = lid + (1.0f - lid) * shut;
+        d->morphWeight[i] = f->lidSet[i];
     }
-    const int head = GetSkeltonFocusNode(girlGObj, HEAD_FOCUS);
-    if (shut > 0.0f && head + EYE_AFTER_HEAD + EYES <= d->nodeNum) {
-        /* the joints are worked out anew each tick; the head's second axis
-           points out of the face */
-        float *joints = (float *)(ICO_WORD)d->nodeMtx;
-        const float *out = joints + head * 16 + 4;
+    if (boy) {
+        eatingMouth(d, t);
+    }
+    const int head = GetSkeltonFocusNode((GObj *)self, HEAD_FOCUS);
+    if (head + EYE_AFTER_HEAD + EYES > d->nodeNum) {
+        return;
+    }
+    /* the joints are worked out anew each tick */
+    float *joints = (float *)(ICO_WORD)d->nodeMtx;
+    if (eating > 0.0f) {
+        eatingGaze(joints, head, eating);
+    }
+    if (shut > 0.0f) {
+        const float *out = joints + head * 16 + 4; /* out of the face */
         const float back = EYE_BACK * (shut < 0.5f ? shut * 2.0f : 1.0f);
         for (int i = 0; i < EYES; i++) {
             float *at = joints + (head + EYE_AFTER_HEAD + i) * 16 + 12;
@@ -2541,6 +2728,61 @@ void ico_yay_face(void *self)
             }
         }
     }
+}
+
+/* --- Yorda's hair -------------------------------------------------------- */
+
+/* Her hair is cloth.  The beach's wind blows hard across the picture all the
+   time, which suits the run; but sitting, looking down, it held the hair at
+   her nape straight out.  So while she sits the wind is turned down to a
+   breeze that comes and goes, and each column is pulled down as well as the
+   way it lies on her head, with a slow swing of its own, a little after the
+   column before it.  As they get up it all goes back to the game's. */
+#define HAIR_HANG 0.60f    /* of the way from the head's pull to straight down */
+#define HAIR_WIND 0.07f    /* what is left of the wind ... */
+#define HAIR_GUST 0.24f    /* ... and what its gusts add */
+#define HAIR_GUST_HZ 0.19f
+#define HAIR_SWING 0.13f   /* against a pull of 1 */
+#define HAIR_SWING_HZ 0.42f
+#define HAIR_FRINGE 0.35f  /* how much of the swing the fringe takes: it keeps its shape */
+#define HAIR_UP 2.5f       /* s back to the game's own as they get up */
+static const float kSwing[3] = {-0.85f, 0.0f, 0.53f};
+
+float ico_yay_hair(void *gobj, int node, int tight, float *rest, int nx)
+{
+    if (gobj == 0 || gobj != (void *)girlGObj || !keysLive() ||
+        node != GetSkeltonFocusNode(girlGObj, HEAD_FOCUS)) {
+        return 1.0f;
+    }
+    const float t = (float)sceneSeconds(), turn = 6.2831853f;
+    const float calm =
+        s_eat <= 1 ? 1.0f : 1.0f - smooth01((float)(sceneSeconds() - s_eatEndAt) / HAIR_UP);
+    if (calm <= 0.0f) {
+        return 1.0f;
+    }
+    const float gust = (0.5f + 0.5f * sinf(turn * HAIR_GUST_HZ * t)) *
+                 (0.65f + 0.35f * sinf(turn * HAIR_GUST_HZ * 2.7f * t + 1.0f));
+    const float hang = tight ? 0.0f : HAIR_HANG * calm;
+    const float swing = (tight ? HAIR_FRINGE : 1.0f) * HAIR_SWING * calm;
+    for (int i = 0; i < nx; i++) {
+        float *v = rest + i * 4;
+        const float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (len < 0.001f) {
+            continue;
+        }
+        const float at = swing * (sinf(turn * HAIR_SWING_HZ * t - 0.45f * (float)i) +
+                                  0.4f * sinf(turn * HAIR_SWING_HZ * 2.1f * t - 0.8f * (float)i));
+        float to[3], n = 0.0f;
+        for (int k = 0; k < 3; k++) {
+            to[k] = v[k] / len * (1.0f - hang) + (k == 1 ? hang : 0.0f) + kSwing[k] * at;
+            n += to[k] * to[k];
+        }
+        n = sqrtf(n);
+        for (int k = 0; k < 3 && n > 0.001f; k++) {
+            v[k] = to[k] / n * len;
+        }
+    }
+    return 1.0f + (HAIR_WIND + HAIR_GUST * gust - 1.0f) * calm;
 }
 
 /* --- the host ------------------------------------------------------------ */

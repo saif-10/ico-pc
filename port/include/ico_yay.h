@@ -63,6 +63,13 @@ int ico_yay_bars_want(void);
    tick: Yorda's blink, over the face her motion has set */
 void ico_yay_face(void *self);
 
+/* clothAnimation.c getCloth4D_preProcess, for each cloth of an actor, once a
+   tick: Yorda's hair.  rest is nx vectors of four, the way each column of the
+   cloth is pulled, in the world; node the skeleton node it hangs from, tight
+   nonzero for the hair over her forehead.  Returned: how much of the stage's
+   wind the cloth takes, 1 all of it */
+float ico_yay_hair(void *gobj, int node, int tight, float *rest, int nx);
+
 /* the window's keys for the scene's shots, 1 when the scene took the press:
      '?'  (slash, shifted or not) during the watermelon: a view of the pair
           from the front eases in, and out again on the next press
