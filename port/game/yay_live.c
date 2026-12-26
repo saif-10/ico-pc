@@ -2750,29 +2750,24 @@ static void eatSlice(double t)
 
 /* --- Yorda, watching him eat --------------------------------------------- */
 
-/* The ending's motion only holds her there, her eyes past him and her lids
-   half shut.  Over it, while he eats, she watches him: her eyes stay on his
-   face, her head comes up and goes a little with his, a faint smile slowly
-   warms, and she breathes.  Her hands and the rest stay the motion's. */
+/* The ending's motion only holds her there.  Over it, while he eats, she
+   breathes, her head sways and goes a little with his, and towards the end a
+   smile comes.  Her eyes, her hands and the rest stay the motion's. */
 #define GIRL_NODES 49 /* her skeleton, whose nodes these are: */
 #define G_CHEST 1
 #define G_NECK 34
 #define G_HEAD 35
-#define G_EYES 36
 #define G_SMILE 5     /* a morph target her face leaves empty: the scene's own */
 #define G_FACE_PART 4 /* the model's part with the face */
 #define SMILE_MAX 397
-#define SMILE_FROM 0.25f
-#define SMILE_TO 0.75f
-#define SMILE_WARMS 9.0f  /* s from the one to the other */
+#define SMILE_TO 1.25f
+#define SMILE_AT 8.8f     /* s into the eating (13 s of it) that it begins ... */
+#define SMILE_WARMS 2.4f  /* ... and how long it takes to come */
 #define WATCH_IN 1.4f     /* s into it, and out as they get up */
-#define WATCH_LIDS 0.72f  /* of the motion's half-shut lids, opened */
-#define WATCH_UP 11.0f    /* degrees her head is raised */
-#define WATCH_TURN 4.0f   /* ... and turned out from him, so her face is seen */
-#define WATCH_TILT 5.0f   /* ... and tilted, by the time she smiles */
+#define WATCH_TILT 5.0f   /* degrees her head comes to tilt ... */
+#define TILT_SLOW 9.0f    /* ... over so many s */
 #define WATCH_WITH 0.55f  /* degrees her head goes for a cm of his */
 #define WATCH_LAG 1.6f    /* 1/s: how soon it does */
-#define EYE_REACH 0.40f   /* rad the eyes turn from where the face points */
 
 static float dot3(const float *a, const float *b)
 {
@@ -2883,57 +2878,6 @@ static int smileReady(Sub15C *d)
     return 1;
 }
 
-/* her eyes on a point of the world, as far as they turn */
-static void lookAt(Sub15C *d, const float *him, float t, float on)
-{
-    float *j = (float *)(ICO_WORD)d->nodeMtx;
-    const float *h = j + G_HEAD * 16;
-    float up[3], out[3], ear[3];
-    unit3(up, h);
-    unit3(out, h + 4);
-    unit3(ear, h + 8);
-    /* over his face, not at one point of it: a hop of a degree or so */
-    const float hop = floorf(t * 0.9f);
-    const float jx = 0.024f * sinf(hop * 12.9898f), jy = 0.018f * sinf(hop * 78.233f);
-    for (int i = 0; i < EYES; i++) {
-        float *e = j + (G_EYES + i) * 16;
-        float to[3], was[3], v[3], down[3], side[3];
-        for (int k = 0; k < 3; k++) {
-            v[k] = him[k] - e[12 + k];
-        }
-        unit3(to, v);
-        for (int k = 0; k < 3; k++) {
-            to[k] += ear[k] * jx + up[k] * jy;
-        }
-        unit3(to, to);
-        const float c = dot3(to, out);
-        if (c < cosf(EYE_REACH)) {
-            for (int k = 0; k < 3; k++) {
-                v[k] = to[k] - out[k] * c;
-            }
-            unit3(v, v);
-            for (int k = 0; k < 3; k++) {
-                to[k] = out[k] * cosf(EYE_REACH) + v[k] * sinf(EYE_REACH);
-            }
-        }
-        /* an eyeball's axes: out of it, down, and to her left */
-        const float size = unit3(was, e);
-        lerp3(to, was, to, on);
-        unit3(to, to);
-        const float lean = dot3(up, to);
-        for (int k = 0; k < 3; k++) {
-            down[k] = to[k] * lean - up[k];
-        }
-        unit3(down, down);
-        cross3(side, to, down);
-        for (int k = 0; k < 3; k++) {
-            e[k] = to[k] * size;
-            e[4 + k] = down[k] * size;
-            e[8 + k] = side[k] * size;
-        }
-    }
-}
-
 /* how far she is into watching him, 0 .. 1 */
 static float watching(double t)
 {
@@ -2947,9 +2891,9 @@ static void watchHim(Sub15C *d, double when, float on)
 {
     static float s_him, s_himWas; /* the height of his head: as she follows it, and at first */
     static double s_since = -1.0;
-    const float t = (float)when, warm = smooth01((float)(when - s_eatAt) / SMILE_WARMS);
+    const float t = (float)when, into = (float)(when - s_eatAt);
     if (smileReady(d)) {
-        d->morphWeight[G_SMILE] = (SMILE_FROM + (SMILE_TO - SMILE_FROM) * warm) * on;
+        d->morphWeight[G_SMILE] = SMILE_TO * smooth01((into - SMILE_AT) / SMILE_WARMS) * on;
     }
     if (on <= 0.0f || boyGObj == 0) {
         return;
@@ -2963,10 +2907,10 @@ static void watchHim(Sub15C *d, double when, float on)
     const float k = WATCH_LAG * (float)tickSeconds();
     s_him += (him[1] - s_him) * (k < 1.0f ? k : 1.0f);
     /* slow, and never the same twice: periods that do not meet */
-    const float nod = WATCH_WITH * (s_him - s_himWas) - WATCH_UP + 0.7f * sinf(t * 0.83f + 2.0f) +
+    const float nod = WATCH_WITH * (s_him - s_himWas) + 0.7f * sinf(t * 0.83f + 2.0f) +
                       0.3f * sinf(t * 1.9f);
-    const float turn = -WATCH_TURN + 1.1f * sinf(t * 0.47f + 0.5f);
-    const float tilt = -WATCH_TILT * warm + 1.0f * sinf(t * 0.59f) + 0.3f * sinf(t * 1.43f + 1.0f);
+    const float turn = 1.1f * sinf(t * 0.47f + 0.5f);
+    const float tilt = -WATCH_TILT * smooth01(into / TILT_SLOW) + 1.0f * sinf(t * 0.59f) + 0.3f * sinf(t * 1.43f + 1.0f);
     const float *head = (const float *)(ICO_WORD)d->nodeMtx + G_HEAD * 16;
     turnBy(d, G_CHEST, head + 8, 0.7f * sinf(t * 1.5f) * on); /* a breath */
     for (int i = 0; i < 2; i++) { /* the neck takes some of it, the head the rest */
@@ -2979,7 +2923,6 @@ static void watchHim(Sub15C *d, double when, float on)
         turnBy(d, node, ear, nod * share);
         turnBy(d, node, out, tilt * share);
     }
-    lookAt(d, him, t, on);
 }
 
 /* motionOrientManager.c ExecMotionOrient, after an actor's motion has set
@@ -3009,7 +2952,6 @@ void ico_yay_face(void *self)
         if (lid < EAT_LIDS * eating) {
             lid = EAT_LIDS * eating;
         }
-        lid *= 1.0f - WATCH_LIDS * watch;
         f->lidSet[i] = lid + (1.0f - lid) * shut;
         d->morphWeight[i] = f->lidSet[i];
     }
