@@ -59,7 +59,6 @@
 #include "host_config.h" /* ico_host_pref_dir */
 
 #include "adpcm_init.h"
-#include "DisplayP2O.h" /* PObjMorph: her smile */
 #include "charFileManager.h" /* ico_char_file_image, ico_char_coll_image */
 #include <libvu0.h>
 #include "fieldCollision.h" /* ClipWall: the bench's seat wall */
@@ -2751,18 +2750,12 @@ static void eatSlice(double t)
 /* --- Yorda, watching him eat --------------------------------------------- */
 
 /* The ending's motion only holds her there.  Over it, while he eats, she
-   breathes, her head sways and goes a little with his, and towards the end a
-   smile comes.  Her eyes, her hands and the rest stay the motion's. */
+   breathes, and her head sways and goes a little with his.  Her face, her
+   hands and the rest stay the motion's. */
 #define GIRL_NODES 49 /* her skeleton, whose nodes these are: */
 #define G_CHEST 1
 #define G_NECK 34
 #define G_HEAD 35
-#define G_SMILE 5     /* a morph target her face leaves empty: the scene's own */
-#define G_FACE_PART 4 /* the model's part with the face */
-#define SMILE_MAX 397
-#define SMILE_TO 1.25f
-#define SMILE_AT 8.8f     /* s into the eating (13 s of it) that it begins ... */
-#define SMILE_WARMS 2.4f  /* ... and how long it takes to come */
 #define WATCH_IN 1.4f     /* s into it, and out as they get up */
 #define WATCH_TILT 5.0f   /* degrees her head comes to tilt ... */
 #define TILT_SLOW 9.0f    /* ... over so many s */
@@ -2821,63 +2814,6 @@ static void turnBy(Sub15C *d, int node, const float *about, float degrees)
     }
 }
 
-/* Her smile, a morph target of the scene's own: the corners of the mouth out,
-   up and back, the lips following, the cheeks and the lids under the eyes
-   lifted.  Worked out from where the points of her face are at rest (cm, the
-   model's: +y up, +z out of the face). */
-static PObjMorph s_smile[SMILE_MAX + 1] __attribute__((aligned(16)));
-
-static float bell(float dx, float dy, float size)
-{
-    return expf(-(dx * dx + dy * dy) / (size * size));
-}
-
-static int smileReady(Sub15C *d)
-{
-    struct PObjModel *mo = d->model;
-    if (d->morphNum <= G_SMILE || mo == 0 || mo->partCount <= G_FACE_PART) {
-        return 0;
-    }
-    PObjPart *p = &mo->parts[G_FACE_PART];
-    if (p->morphs == 0 || p->morphCount <= G_SMILE || p->vtxSave == 0 || p->vtxCount > SMILE_MAX) {
-        return 0;
-    }
-    if (p->morphs[G_SMILE] == s_smile) {
-        return 1;
-    }
-    if (p->morphs[G_SMILE] != 0 && p->morphs[G_SMILE]->index != -1) {
-        return 0; /* not empty after all */
-    }
-    int n = 0;
-    for (int i = 0; i < (int)p->vtxCount; i++) {
-        const float *v = (const float *)(p->vtxSave + i * 16);
-        const float x = fabsf(v[0]), side = v[0] < 0.0f ? -1.0f : 1.0f, y = v[1];
-        if (v[2] < -5.0f) {
-            continue; /* the back of the head */
-        }
-        /* along the lips to the corner (2.2, 147.05), and fading past it */
-        const float lip = x < 2.2f ? expf(-(y - 147.05f) * (y - 147.05f) / 2.2f)
-                                   : bell(x - 2.2f, y - 147.05f, 1.5f);
-        const float s = x < 2.2f ? x / 2.2f : 1.0f;
-        const float cheek = bell(x - 4.0f, y - 149.4f, 1.7f), lid = bell(x - 3.7f, y - 151.4f, 1.1f);
-        const float out = 0.50f * s * lip + 0.12f * cheek;
-        const float up = (0.80f * s * s - 0.08f) * lip + 0.36f * cheek + 0.12f * lid;
-        const float fwd = -0.30f * s * s * lip + 0.22f * cheek;
-        if (out + fabsf(up) + fabsf(fwd) < 0.01f) {
-            continue;
-        }
-        s_smile[n].delta[0] = side * out;
-        s_smile[n].delta[1] = up;
-        s_smile[n].delta[2] = fwd;
-        s_smile[n].isVertex = 1.0f;
-        s_smile[n].index = i;
-        n++;
-    }
-    s_smile[n].index = -1;
-    p->morphs[G_SMILE] = s_smile;
-    return 1;
-}
-
 /* how far she is into watching him, 0 .. 1 */
 static float watching(double t)
 {
@@ -2892,9 +2828,6 @@ static void watchHim(Sub15C *d, double when, float on)
     static float s_him, s_himWas; /* the height of his head: as she follows it, and at first */
     static double s_since = -1.0;
     const float t = (float)when, into = (float)(when - s_eatAt);
-    if (smileReady(d)) {
-        d->morphWeight[G_SMILE] = SMILE_TO * smooth01((into - SMILE_AT) / SMILE_WARMS) * on;
-    }
     if (on <= 0.0f || boyGObj == 0) {
         return;
     }
