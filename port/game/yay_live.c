@@ -71,6 +71,7 @@
 #include "main.h" /* pad: the presses */
 #include "s_init.h" /* SqEntry: the title theme's stream */
 #include "typedef.h"
+#include "DisplayP2O.h" /* PObjMorph: her smile */
 
 /* the game's side, declared here as the callers in the game do */
 extern int stage_no;
@@ -211,6 +212,7 @@ static int s_camLive;
 static float s_eye[3], s_tgt[3];
 static float s_pullEye[3], s_pullTgt[3]; /* where the pull-out started */
 static float s_anchor[3];                /* the dolly track's point on the pair */
+static float s_runCam;                   /* how far down at the run's framing, 0 .. 1 */
 static float s_fovNow = 50.0f;            /* the lens of the last shot */
 
 /* --- the beach's places (world space, cm) -------------------------------- */
@@ -241,6 +243,14 @@ static const float kLookHeight = -95.0f;   /* chest height above the root */
 /* the pull-out's framing on the beach, 11 m off: further out the eye would
    sit inside the beach's cliff, which runs along z 200..300 */
 static const float kPullEye[3] = {0.0f, -420.0f, 1100.0f};
+/* the scripted run's: it goes along with them the same way, but down at their
+   own height, level and side-on, and closer in, the sea's edge behind them */
+static const float kRunEye[3] = {0.0f, 0.0f, 520.0f};
+static const float kRunLook[3] = {0.0f, 14.0f, 0.0f}; /* what it looks at, from between them */
+#define RUN_FOV 58.0f
+#define RUN_LEAD 65.0f    /* cm of room ahead of them */
+#define RUN_FOLLOW 9.0f   /* 1/s: closer in, it has to keep up better */
+#define RUN_EASE 2.6f     /* s down to it as they set off, and back after */
 /* into the trees the camera comes down and in, a low side-on chase: 2.3 m
    above the pair's chests and 9.6 m off, eased from the beach's framing as they
    cross FOREST_BLEND_X0..X1.  The shot (eye and look-at together, so it never
@@ -1164,7 +1174,7 @@ int ico_yay_camera(float *in)
     }
     case B_PULL:
     default: {
-        float mid[3], want[3], off[3];
+        float mid[3], want[3], off[3], aim[3], follow;
         if (girlGObj != 0) {
             float girl[3];
             rootOf(girlGObj, girl);
@@ -1182,6 +1192,17 @@ int ico_yay_camera(float *in)
             lerp3(off, kPullEye, kForestEye, f);
             fov = CAM_FOV + (FOREST_FOV - CAM_FOV) * f;
             mid[0] -= FOREST_LEAD * f; /* the lead: toward the trees (-x) */
+            /* and down alongside them for the scripted run */
+            s_runCam += (s_run && s_runTookAt >= 0.0 ? dt : -dt) / RUN_EASE;
+            s_runCam = s_runCam < 0.0f ? 0.0f : (s_runCam > 1.0f ? 1.0f : s_runCam);
+            const float low = smooth01(s_runCam);
+            lerp3(off, off, kRunEye, low);
+            fov += (RUN_FOV - fov) * low;
+            follow = 3.5f + (RUN_FOLLOW - 3.5f) * low;
+            mid[0] += RUN_LEAD * low;
+            for (int k = 0; k < 3; k++) {
+                aim[k] = kRunLook[k] * low;
+            }
             add3(want, mid, off);
         }
         if (!s_camLive) {
@@ -1205,8 +1226,8 @@ int ico_yay_camera(float *in)
             memcpy(s_tgt, g, sizeof(g));
             memcpy(s_anchor, g, sizeof(g));
         } else {
-            follow3(s_anchor, mid, 3.5f, dt);
-            memcpy(s_tgt, s_anchor, sizeof(s_anchor));
+            follow3(s_anchor, mid, follow, dt);
+            add3(s_tgt, s_anchor, aim);
             add3(s_eye, s_anchor, off);
         }
         break;
@@ -2537,6 +2558,7 @@ void ico_yay_host_poll(void)
             s_shotAsked = -1;
             s_run = 0;
             s_runTookAt = s_runGrabAt = -1.0;
+            s_runCam = 0.0f;
             s_girlStandAfter = 0.0;
             s_fovNow = CAM_FOV;
             setBeat(B_EAT);
@@ -2750,7 +2772,8 @@ static void eatSlice(double t)
 /* --- Yorda, watching him eat --------------------------------------------- */
 
 /* The ending's motion only holds her there.  Over it, while he eats, she
-   breathes, and her head sways and goes a little with his.  Her face, her
+   breathes, and her head sways and goes a little with his.  Her eyes are open
+   at first; later she shuts them, shy, and smiles, until they get up.  Her
    hands and the rest stay the motion's. */
 #define GIRL_NODES 49 /* her skeleton, whose nodes these are: */
 #define G_CHEST 1
@@ -2761,6 +2784,18 @@ static void eatSlice(double t)
 #define TILT_SLOW 9.0f    /* ... over so many s */
 #define WATCH_WITH 0.55f  /* degrees her head goes for a cm of his */
 #define WATCH_LAG 1.6f    /* 1/s: how soon it does */
+#define G_SMILE 5         /* a morph target her face leaves empty: the scene's own */
+#define G_FACE_PART 4     /* the model's part with the face */
+#define G_FACE_MAX 397    /* its points, and its normals */
+#define OPEN_LIDS 0.45f   /* of the motion's half-shut lids, opened at first */
+#define SHY_AT 6.2f       /* s into the eating that the smile starts to come ... */
+#define SHY_SMILE 2.2f    /* ... and how long it takes */
+#define SHY_EYES_AT 6.9f  /* her eyes shut ... */
+#define SHY_EYES 0.9f     /* ... softly, over so long */
+#define SHY_LIDS 0.97f
+#define SHY_SMILES 1.35f  /* how much of it */
+#define SHY_UP 4.5f       /* degrees her chin comes up with it ... */
+#define SHY_TILT 3.0f     /* ... and to the side */
 
 static float dot3(const float *a, const float *b)
 {
@@ -2814,6 +2849,92 @@ static void turnBy(Sub15C *d, int node, const float *about, float degrees)
     }
 }
 
+/* Her smile, lips together, a morph target of the scene's own: the corners of
+   the mouth go out, up and a little back, the lips draw thinner between them,
+   and the cheeks and the lids under the eyes come up.  It is worked out from
+   where the points of her face are at rest (cm, the model's: +y up, +z out of
+   the face), and the normals turn with it, or the light would still fall on
+   the old mouth. */
+#define LIPS_Y 147.05f
+#define LIPS_X 2.2f /* the corner */
+static PObjMorph s_smile[G_FACE_MAX * 2 + 1] __attribute__((aligned(16)));
+
+static float bell(float dx, float dy, float size)
+{
+    return expf(-(dx * dx + dy * dy) / (size * size));
+}
+
+static void smileAt(const float *v, float *o)
+{
+    const float x = fabsf(v[0]), side = v[0] < 0.0f ? -1.0f : 1.0f, y = v[1] - LIPS_Y;
+    const float s = x < LIPS_X ? x / LIPS_X : 1.0f;
+    const float lip = bell(x < LIPS_X ? 0.0f : x - LIPS_X, y, 1.5f);
+    const float cheek = bell(x - 3.7f, v[1] - 149.6f, 1.7f);
+    const float lid = bell(x - 3.5f, v[1] - 151.6f, 0.9f);
+    const float face = smooth01((v[2] + 5.0f) / 2.0f); /* not the back of the head */
+    /* the under lip up to the upper one, which it does not quite meet */
+    const float meet = bell(x, 0.0f, 1.3f) * bell(0.0f, y + 0.2f, 0.35f);
+    o[0] = side * (0.34f * s * lip + 0.08f * cheek) * face;
+    o[1] = ((0.44f * s * s - 0.05f) * lip - 0.14f * y * lip + 0.30f * cheek + 0.14f * lid +
+            0.13f * meet) * face;
+    o[2] = (-0.26f * s * s * lip + 0.26f * cheek) * face;
+}
+
+static int smileReady(Sub15C *d)
+{
+    struct PObjModel *mo = d->model;
+    if (d->morphNum <= G_SMILE || mo == 0 || mo->partCount <= G_FACE_PART) {
+        return 0;
+    }
+    PObjPart *p = &mo->parts[G_FACE_PART];
+    if (p->morphs == 0 || p->morphCount <= G_SMILE || p->vtxSave == 0 || p->nrmSave == 0 ||
+        p->vtxCount > G_FACE_MAX || p->nrmCount != p->vtxCount) {
+        return 0;
+    }
+    if (p->morphs[G_SMILE] == s_smile) {
+        return 1;
+    }
+    if (p->morphs[G_SMILE] != 0 && p->morphs[G_SMILE]->index != -1) {
+        return 0; /* not empty after all */
+    }
+    int n = 0;
+    for (int i = 0; i < (int)p->vtxCount; i++) {
+        const float *v = (const float *)(p->vtxSave + i * 16);
+        const float *was = (const float *)(p->nrmSave + i * 16);
+        float to[3], turn[3];
+        smileAt(v, to);
+        /* a surface moved by u(p) has its normal turned by -(du/dp)^T n */
+        for (int k = 0; k < 3; k++) {
+            float a[3] = {v[0], v[1], v[2]}, b[3] = {v[0], v[1], v[2]}, ua[3], ub[3];
+            a[k] -= 0.05f;
+            b[k] += 0.05f;
+            smileAt(a, ua);
+            smileAt(b, ub);
+            turn[k] = was[k];
+            for (int j = 0; j < 3; j++) {
+                turn[k] -= (ub[j] - ua[j]) / 0.1f * was[j];
+            }
+        }
+        const float len = sqrtf(turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2]);
+        for (int k = 0; k < 3; k++) {
+            turn[k] = len > 0.001f ? turn[k] / len - was[k] : 0.0f;
+        }
+        const float *const moves[2] = {turn, to};
+        for (int k = 0; k < 2; k++) {
+            if (fabsf(moves[k][0]) + fabsf(moves[k][1]) + fabsf(moves[k][2]) < 0.005f) {
+                continue;
+            }
+            memcpy(s_smile[n].delta, moves[k], sizeof(s_smile[n].delta));
+            s_smile[n].isVertex = (float)k;
+            s_smile[n].index = i;
+            n++;
+        }
+    }
+    s_smile[n].index = -1;
+    p->morphs[G_SMILE] = s_smile;
+    return 1;
+}
+
 /* how far she is into watching him, 0 .. 1 */
 static float watching(double t)
 {
@@ -2833,6 +2954,10 @@ static void watchHim(Sub15C *d, double when, float on)
     }
     float him[3], ear[3], up[3], out[3];
     headOf(boyGObj, him);
+    const float shy = smooth01((into - SHY_AT) / SHY_SMILE);
+    if (smileReady(d)) {
+        d->morphWeight[G_SMILE] = SHY_SMILES * shy * on;
+    }
     if (s_since != s_eatAt) {
         s_since = s_eatAt;
         s_him = s_himWas = him[1];
@@ -2841,9 +2966,9 @@ static void watchHim(Sub15C *d, double when, float on)
     s_him += (him[1] - s_him) * (k < 1.0f ? k : 1.0f);
     /* slow, and never the same twice: periods that do not meet */
     const float nod = WATCH_WITH * (s_him - s_himWas) + 0.7f * sinf(t * 0.83f + 2.0f) +
-                      0.3f * sinf(t * 1.9f);
+                      0.3f * sinf(t * 1.9f) - SHY_UP * shy;
     const float turn = 1.1f * sinf(t * 0.47f + 0.5f);
-    const float tilt = -WATCH_TILT * smooth01(into / TILT_SLOW) + 1.0f * sinf(t * 0.59f) + 0.3f * sinf(t * 1.43f + 1.0f);
+    const float tilt = -WATCH_TILT * smooth01(into / TILT_SLOW) - SHY_TILT * shy + 1.0f * sinf(t * 0.59f) + 0.3f * sinf(t * 1.43f + 1.0f);
     const float *head = (const float *)(ICO_WORD)d->nodeMtx + G_HEAD * 16;
     turnBy(d, G_CHEST, head + 8, 0.7f * sinf(t * 1.5f) * on); /* a breath */
     for (int i = 0; i < 2; i++) { /* the neck takes some of it, the head the rest */
@@ -2872,9 +2997,13 @@ void ico_yay_face(void *self)
         return;
     }
     const double t = sceneSeconds();
-    const float shut = blinkNow(f, t);
+    float shut = blinkNow(f, t);
     const float eating = boy ? eatingFace(t) : 0.0f;
     const float watch = !boy && d->skelNodeNum == GIRL_NODES ? watching(t) : 0.0f;
+    const float shy = SHY_LIDS * watch * smooth01((float)(t - s_eatAt - SHY_EYES_AT) / SHY_EYES);
+    if (watch > 0.0f && shut < shy) {
+        shut = shy;
+    }
     for (int i = 0; i < LID_MORPHS; i++) {
         /* a motion without face data leaves the weight as it was: then the
            lid's own place is the one kept from before */
@@ -2885,6 +3014,7 @@ void ico_yay_face(void *self)
         if (lid < EAT_LIDS * eating) {
             lid = EAT_LIDS * eating;
         }
+        lid *= 1.0f - OPEN_LIDS * watch;
         f->lidSet[i] = lid + (1.0f - lid) * shut;
         d->morphWeight[i] = f->lidSet[i];
     }
